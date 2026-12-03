@@ -1,0 +1,3994 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  LayoutDashboard,
+  Calendar as CalendarIcon,
+  Clock,
+  Award,
+  BarChart3,
+  Archive,
+  Settings,
+  Search,
+  Plus,
+  ChevronLeft,
+  ChevronRight,
+  Sun,
+  Moon,
+  CheckCircle2,
+  Sparkles,
+  BookOpen,
+  Smile,
+  AlertTriangle,
+  FileText,
+  Trash2,
+  Edit3,
+  X,
+  Download,
+  Upload,
+  RefreshCw,
+  ArrowLeft,
+  MoreHorizontal,
+  Grid,
+  List,
+  ShieldAlert,
+  Info,
+  TrendingUp,
+  Layers,
+  CalendarDays,
+  Check,
+  Filter
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend
+} from 'recharts';
+
+// ============================================================================
+// 1. CONSTANTS, TYPES & INDONESIAN LOCALIZATION UTILITIES (Asia/Jakarta)
+// ============================================================================
+
+const STORAGE_KEY = 'my_life_journal_v1';
+const SCHEMA_VERSION = 1;
+
+const MONTHS_ID = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+const MONTHS_SHORT_ID = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+];
+
+const DAYS_FULL_ID = [
+  'Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'
+];
+
+// Monday-first week header
+const WEEKDAYS_MON_FIRST = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+
+const ENTRY_CATEGORIES = {
+  activities: {
+    key: 'activities',
+    label: 'Daily Activities',
+    labelId: 'Aktivitas Harian',
+    color: '#0071E3',
+    bgLight: 'bg-blue-50 text-blue-700 border-blue-200/70',
+    bgDark: 'dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30',
+    dot: 'bg-[#0071E3]',
+    icon: Clock
+  },
+  lessons: {
+    key: 'lessons',
+    label: 'Lessons Learned',
+    labelId: 'Pembelajaran',
+    color: '#8B5CF6',
+    bgLight: 'bg-purple-50 text-purple-700 border-purple-200/70',
+    bgDark: 'dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30',
+    dot: 'bg-purple-500',
+    icon: BookOpen
+  },
+  goodThings: {
+    key: 'goodThings',
+    label: 'Good Things',
+    labelId: 'Hal Positif',
+    color: '#10B981',
+    bgLight: 'bg-emerald-50 text-emerald-700 border-emerald-200/70',
+    bgDark: 'dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30',
+    dot: 'bg-emerald-500',
+    icon: Smile
+  },
+  badThings: {
+    key: 'badThings',
+    label: 'Bad Things & Challenges',
+    labelId: 'Tantangan',
+    color: '#F59E0B',
+    bgLight: 'bg-amber-50 text-amber-700 border-amber-200/70',
+    bgDark: 'dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
+    dot: 'bg-amber-500',
+    icon: AlertTriangle
+  },
+  freeNotes: {
+    key: 'freeNotes',
+    label: 'Daily Free Notes',
+    labelId: 'Catatan Bebas',
+    color: '#64748B',
+    bgLight: 'bg-slate-100 text-slate-700 border-slate-200/80',
+    bgDark: 'dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700',
+    dot: 'bg-slate-500',
+    icon: FileText
+  }
+};
+
+const LESSON_SUBCATEGORIES = [
+  'Teknologi',
+  'Karier',
+  'Kehidupan',
+  'Keuangan',
+  'Kesehatan',
+  'Pengembangan Diri',
+  'Relasi',
+  'Lainnya'
+];
+
+const ACHIEVEMENT_CATEGORIES = [
+  'Personal Growth',
+  'Education',
+  'Career',
+  'Financial',
+  'Health & Fitness',
+  'Social',
+  'Other'
+];
+
+const ACHIEVEMENT_LEVELS = [
+  'Pencapaian Kecil',
+  'Pencapaian Menengah',
+  'Pencapaian Besar'
+];
+
+// Get current date/time parts strictly in Asia/Jakarta (WIB)
+function getJakartaNow() {
+  const now = new Date();
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  });
+  const parts = formatter.formatToParts(now);
+  const map = {};
+  parts.forEach((p) => {
+    map[p.type] = p.value;
+  });
+  const hour = parseInt(map.hour === '24' ? '0' : map.hour, 10);
+  return {
+    dateStr: `${map.year}-${map.month}-${map.day}`,
+    year: parseInt(map.year, 10),
+    month: parseInt(map.month, 10), // 1..12
+    day: parseInt(map.day, 10),
+    hour,
+    minute: map.minute,
+    timeStr: `${String(hour).padStart(2, '0')}:${map.minute}`
+  };
+}
+
+function getWibGreeting(hour) {
+  if (hour >= 4 && hour < 11) return 'Selamat Pagi';
+  if (hour >= 11 && hour < 15) return 'Selamat Siang';
+  if (hour >= 15 && hour < 18) return 'Selamat Sore';
+  return 'Selamat Malam';
+}
+
+// Format YYYY-MM-DD -> "03 Desember 2026"
+function formatIndonesianDate(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const monthName = MONTHS_ID[m - 1] || '';
+  return `${String(d).padStart(2, '0')} ${monthName} ${y}`;
+}
+
+// Format YYYY-MM-DD -> "Kamis, 03 Desember 2026"
+function formatIndonesianFullDate(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const utcDate = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const dayName = DAYS_FULL_ID[utcDate.getUTCDay()];
+  return `${dayName}, ${String(d).padStart(2, '0')} ${MONTHS_ID[m - 1]} ${y}`;
+}
+
+function shiftDateStr(dateStr, deltaDays) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0));
+  const ny = dt.getUTCFullYear();
+  const nm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const nd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${ny}-${nm}-${nd}`;
+}
+
+function generateId(prefix = 'id') {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+}
+
+function createInitialData() {
+  return {
+    version: SCHEMA_VERSION,
+    darkMode: false,
+    days: {}, // { "YYYY-MM-DD": { activities: [], lessons: [], goodThings: [], badThings: [], freeNote: "" } }
+    achievements: [], // [{ id, title, description, date, category, level, createdAt }]
+    monthlyReflections: {} // { "YYYY-MM": { summary, highlights, improvements, updatedAt } }
+  };
+}
+
+function createEmptyDay() {
+  return {
+    activities: [],
+    lessons: [],
+    goodThings: [],
+    badThings: [],
+    freeNote: ''
+  };
+}
+
+// Validate imported JSON structure
+function validateJournalData(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false, error: 'File JSON tidak valid atau kosong.' };
+  }
+  if (typeof raw.version !== 'number') {
+    return { valid: false, error: 'Format skema tidak dikenali (properti "version" tidak ditemukan).' };
+  }
+  if (raw.days && typeof raw.days !== 'object') {
+    return { valid: false, error: 'Struktur data harian ("days") rusak.' };
+  }
+  if (raw.achievements && !Array.isArray(raw.achievements)) {
+    return { valid: false, error: 'Struktur data pencapaian ("achievements") harus berupa array.' };
+  }
+  if (raw.monthlyReflections && typeof raw.monthlyReflections !== 'object') {
+    return { valid: false, error: 'Struktur refleksi bulanan ("monthlyReflections") tidak valid.' };
+  }
+
+  // Normalize valid structure
+  const sanitized = {
+    version: SCHEMA_VERSION,
+    darkMode: Boolean(raw.darkMode),
+    days: {},
+    achievements: [],
+    monthlyReflections: {}
+  };
+
+  if (raw.days) {
+    Object.entries(raw.days).forEach(([dateKey, dayVal]) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && dayVal && typeof dayVal === 'object') {
+        sanitized.days[dateKey] = {
+          activities: Array.isArray(dayVal.activities) ? dayVal.activities : [],
+          lessons: Array.isArray(dayVal.lessons) ? dayVal.lessons : [],
+          goodThings: Array.isArray(dayVal.goodThings) ? dayVal.goodThings : [],
+          badThings: Array.isArray(dayVal.badThings) ? dayVal.badThings : [],
+          freeNote: typeof dayVal.freeNote === 'string' ? dayVal.freeNote : ''
+        };
+      }
+    });
+  }
+
+  if (Array.isArray(raw.achievements)) {
+    sanitized.achievements = raw.achievements.filter(
+      (a) => a && typeof a === 'object' && typeof a.title === 'string' && typeof a.date === 'string'
+    );
+  }
+
+  if (raw.monthlyReflections) {
+    Object.entries(raw.monthlyReflections).forEach(([ymKey, refVal]) => {
+      if (/^\d{4}-\d{2}$/.test(ymKey) && refVal && typeof refVal === 'object') {
+        sanitized.monthlyReflections[ymKey] = {
+          summary: typeof refVal.summary === 'string' ? refVal.summary : '',
+          highlights: typeof refVal.highlights === 'string' ? refVal.highlights : '',
+          improvements: typeof refVal.improvements === 'string' ? refVal.improvements : '',
+          updatedAt: refVal.updatedAt || new Date().toISOString()
+        };
+      }
+    });
+  }
+
+  return { valid: true, data: sanitized };
+}
+
+// ============================================================================
+// 2. REUSABLE UI COMPONENTS (APPLE ECOSYSTEM INSPIRED)
+// ============================================================================
+
+function ConfirmModal({ isOpen, title, message, confirmLabel = 'Hapus', cancelLabel = 'Batal', danger = true, onConfirm, onCancel }) {
+  if (!isOpen) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fadeIn">
+      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/80 dark:border-zinc-800 shadow-2xl p-6 transform transition-all">
+        <div className="flex items-start gap-3.5">
+          <div className={`p-2.5 rounded-xl shrink-0 ${danger ? 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400' : 'bg-blue-50 text-[#0071E3] dark:bg-blue-500/15 dark:text-[#0A84FF]'}`}>
+            <ShieldAlert className="w-5 h-5" />
+          </div>
+          <div className="flex-1">
+            <h3 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+              {title}
+            </h3>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#6E6E73] dark:text-zinc-400">
+              {message}
+            </p>
+          </div>
+        </div>
+        <div className="mt-6 flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-4 py-2.5 rounded-xl text-sm font-medium text-[#1D1D1F] dark:text-zinc-200 bg-slate-100 hover:bg-slate-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 transition-colors"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className={`px-4 py-2.5 rounded-xl text-sm font-medium text-white shadow-sm transition-colors ${
+              danger
+                ? 'bg-red-600 hover:bg-red-700'
+                : 'bg-[#0071E3] hover:bg-[#0062C4] dark:bg-[#0A84FF] dark:hover:bg-blue-500'
+            }`}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ToastNotification({ toast, onClose }) {
+  if (!toast) return null;
+  return (
+    <div className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-[#1D1D1F] dark:bg-zinc-800 text-white text-sm font-medium shadow-xl border border-white/10 transition-all">
+      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+      <span>{toast.message}</span>
+      <button onClick={onClose} className="ml-1 text-zinc-400 hover:text-white">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
+}
+
+// ============================================================================
+// 3. GLOBAL SEARCH OVERLAY
+// ============================================================================
+
+function GlobalSearchModal({ isOpen, onClose, data, onNavigateToDate, onNavigateToAchievement }) {
+  const [query, setQuery] = useState('');
+  const [filterCategory, setFilterCategory] = useState('all');
+  const [filterYear, setFilterYear] = useState('all');
+  const [filterMonth, setFilterMonth] = useState('all');
+  const [filterDate, setFilterDate] = useState('');
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTimeout(() => inputRef.current?.focus(), 60);
+    }
+  }, [isOpen]);
+
+  const availableYears = useMemo(() => {
+    const years = new Set([getJakartaNow().year]);
+    Object.keys(data.days || {}).forEach((d) => years.add(parseInt(d.slice(0, 4), 10)));
+    (data.achievements || []).forEach((a) => {
+      if (a.date) years.add(parseInt(a.date.slice(0, 4), 10));
+    });
+    return Array.from(years).sort((a, b) => b - a);
+  }, [data]);
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = [];
+
+    // Search daily entries
+    Object.entries(data.days || {}).forEach(([dateStr, day]) => {
+      const y = dateStr.slice(0, 4);
+      const m = dateStr.slice(5, 7);
+
+      if (filterYear !== 'all' && y !== String(filterYear)) return;
+      if (filterMonth !== 'all' && m !== String(filterMonth).padStart(2, '0')) return;
+      if (filterDate && dateStr !== filterDate) return;
+
+      if (filterCategory === 'all' || filterCategory === 'activities') {
+        (day.activities || []).forEach((item) => {
+          const hay = `${item.title} ${item.description || ''} ${item.time || ''}`.toLowerCase();
+          if (!q || hay.includes(q)) {
+            list.push({
+              id: item.id,
+              type: 'activities',
+              categoryLabel: 'Aktivitas Harian',
+              date: dateStr,
+              title: item.title,
+              snippet: item.description || (item.time ? `Pukul ${item.time} WIB` : ''),
+              time: item.time
+            });
+          }
+        });
+      }
+
+      if (filterCategory === 'all' || filterCategory === 'lessons') {
+        (day.lessons || []).forEach((item) => {
+          const hay = `${item.title} ${item.description || ''} ${item.source || ''} ${item.subCategory || ''}`.toLowerCase();
+          if (!q || hay.includes(q)) {
+            list.push({
+              id: item.id,
+              type: 'lessons',
+              categoryLabel: `Pembelajaran${item.subCategory ? ` • ${item.subCategory}` : ''}`,
+              date: dateStr,
+              title: item.title,
+              snippet: item.description || item.source || ''
+            });
+          }
+        });
+      }
+
+      if (filterCategory === 'all' || filterCategory === 'goodThings') {
+        (day.goodThings || []).forEach((item) => {
+          const hay = `${item.title} ${item.description || ''}`.toLowerCase();
+          if (!q || hay.includes(q)) {
+            list.push({
+              id: item.id,
+              type: 'goodThings',
+              categoryLabel: 'Hal Positif',
+              date: dateStr,
+              title: item.title,
+              snippet: item.description || ''
+            });
+          }
+        });
+      }
+
+      if (filterCategory === 'all' || filterCategory === 'badThings') {
+        (day.badThings || []).forEach((item) => {
+          const hay = `${item.title} ${item.description || ''}`.toLowerCase();
+          if (!q || hay.includes(q)) {
+            list.push({
+              id: item.id,
+              type: 'badThings',
+              categoryLabel: 'Tantangan',
+              date: dateStr,
+              title: item.title,
+              snippet: item.description || ''
+            });
+          }
+        });
+      }
+
+      if ((filterCategory === 'all' || filterCategory === 'freeNotes') && day.freeNote && day.freeNote.trim()) {
+        const hay = day.freeNote.toLowerCase();
+        if (!q || hay.includes(q) || 'catatan bebas'.includes(q)) {
+          list.push({
+            id: `note_${dateStr}`,
+            type: 'freeNotes',
+            categoryLabel: 'Catatan Bebas',
+            date: dateStr,
+            title: `Catatan Bebas — ${formatIndonesianDate(dateStr)}`,
+            snippet: day.freeNote.slice(0, 140)
+          });
+        }
+      }
+    });
+
+    // Search achievements
+    if (filterCategory === 'all' || filterCategory === 'achievements') {
+      (data.achievements || []).forEach((ach) => {
+        const y = ach.date?.slice(0, 4);
+        const m = ach.date?.slice(5, 7);
+        if (filterYear !== 'all' && y !== String(filterYear)) return;
+        if (filterMonth !== 'all' && m !== String(filterMonth).padStart(2, '0')) return;
+        if (filterDate && ach.date !== filterDate) return;
+
+        const hay = `${ach.title} ${ach.description || ''} ${ach.category || ''} ${ach.level || ''}`.toLowerCase();
+        if (!q || hay.includes(q)) {
+          list.push({
+            id: ach.id,
+            type: 'achievements',
+            categoryLabel: `Pencapaian • ${ach.category}`,
+            date: ach.date,
+            title: ach.title,
+            snippet: ach.description || ach.level || ''
+          });
+        }
+      });
+    }
+
+    return list.sort((a, b) => b.date.localeCompare(a.date));
+  }, [data, query, filterCategory, filterYear, filterMonth, filterDate]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-6 sm:pt-14 px-3 sm:px-6 bg-black/45 backdrop-blur-sm">
+      <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/80 dark:border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+        {/* Search Input Header */}
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-200/70 dark:border-zinc-800">
+          <Search className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF] shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cari aktivitas, pembelajaran, hal baik, tantangan, catatan bebas, atau pencapaian..."
+            className="w-full bg-transparent text-sm sm:text-base text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#6E6E73] focus:outline-none"
+          />
+          {query && (
+            <button
+              onClick={() => setQuery('')}
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            onClick={onClose}
+            className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-zinc-800 text-[#6E6E73] dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
+          >
+            Tutup
+          </button>
+        </div>
+
+        {/* Filters */}
+        <div className="px-4 py-2.5 bg-[#F5F5F7]/80 dark:bg-zinc-900/80 border-b border-slate-200/70 dark:border-zinc-800 flex flex-wrap items-center gap-2">
+          <select
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+            className="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-[#1D1D1F] dark:text-zinc-200 focus:outline-none"
+          >
+            <option value="all">Semua Kategori</option>
+            <option value="activities">Daily Activities</option>
+            <option value="lessons">Lessons Learned</option>
+            <option value="goodThings">Good Things</option>
+            <option value="badThings">Bad Things & Challenges</option>
+            <option value="freeNotes">Daily Free Notes</option>
+            <option value="achievements">Achievements</option>
+          </select>
+
+          <select
+            value={filterYear}
+            onChange={(e) => setFilterYear(e.target.value)}
+            className="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-[#1D1D1F] dark:text-zinc-200 focus:outline-none"
+          >
+            <option value="all">Semua Tahun</option>
+            {availableYears.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+
+          <select
+            value={filterMonth}
+            onChange={(e) => setFilterMonth(e.target.value)}
+            className="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-[#1D1D1F] dark:text-zinc-200 focus:outline-none"
+          >
+            <option value="all">Semua Bulan</option>
+            {MONTHS_ID.map((m, idx) => (
+              <option key={m} value={idx + 1}>{m}</option>
+            ))}
+          </select>
+
+          <input
+            type="date"
+            value={filterDate}
+            onChange={(e) => setFilterDate(e.target.value)}
+            className="px-2.5 py-1 rounded-xl text-xs font-medium bg-white dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-[#1D1D1F] dark:text-zinc-200 focus:outline-none"
+          />
+
+          {(filterCategory !== 'all' || filterYear !== 'all' || filterMonth !== 'all' || filterDate) && (
+            <button
+              onClick={() => {
+                setFilterCategory('all');
+                setFilterYear('all');
+                setFilterMonth('all');
+                setFilterDate('');
+              }}
+              className="text-xs text-[#0071E3] dark:text-[#0A84FF] font-medium hover:underline ml-auto"
+            >
+              Reset Filter
+            </button>
+          )}
+        </div>
+
+        {/* Results List */}
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2">
+          {results.length === 0 ? (
+            <div className="py-12 text-center">
+              <Search className="w-8 h-8 text-slate-300 dark:text-zinc-600 mx-auto mb-2.5" />
+              <p className="text-sm font-medium text-[#1D1D1F] dark:text-zinc-200">
+                Tidak ada catatan yang cocok
+              </p>
+              <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mt-1">
+                Coba ubah kata kunci pencarian atau sesuaikan filter tanggal/kategori.
+              </p>
+            </div>
+          ) : (
+            results.map((item) => (
+              <button
+                key={`${item.type}_${item.id}`}
+                onClick={() => {
+                  onClose();
+                  if (item.type === 'achievements') {
+                    onNavigateToAchievement();
+                  } else {
+                    onNavigateToDate(item.date, item.type);
+                  }
+                }}
+                className="w-full text-left p-3.5 rounded-xl border border-slate-200/70 dark:border-zinc-800 hover:border-[#0071E3]/40 dark:hover:border-[#0A84FF]/40 bg-[#F5F5F7]/50 dark:bg-zinc-900/50 hover:bg-blue-50/40 dark:hover:bg-blue-500/10 transition-all"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs text-[#6E6E73] dark:text-zinc-400 mb-1">
+                  <span className="font-medium text-[#0071E3] dark:text-[#0A84FF]">
+                    {item.categoryLabel}
+                  </span>
+                  <span>{formatIndonesianDate(item.date)}</span>
+                </div>
+                <div className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] line-clamp-1">
+                  {item.title}
+                </div>
+                {item.snippet && (
+                  <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mt-1 line-clamp-2">
+                    {item.snippet}
+                  </p>
+                )}
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 4. DASHBOARD VIEW
+// ============================================================================
+
+function DashboardView({ data, activeYear, setActiveYear, availableYears, onOpenDate, onNavigate }) {
+  const jakartaNow = getJakartaNow();
+  const greeting = getWibGreeting(jakartaNow.hour);
+  const todayStr = jakartaNow.dateStr;
+  const todayDay = data.days[todayStr] || createEmptyDay();
+
+  const todayAchievements = useMemo(
+    () => (data.achievements || []).filter((a) => a.date === todayStr),
+    [data.achievements, todayStr]
+  );
+
+  const todayTotalCount =
+    todayDay.activities.length +
+    todayDay.lessons.length +
+    todayDay.goodThings.length +
+    todayDay.badThings.length +
+    (todayDay.freeNote && todayDay.freeNote.trim() ? 1 : 0) +
+    todayAchievements.length;
+
+  // All-time journal overview metrics
+  const overview = useMemo(() => {
+    let journalDays = 0;
+    let activities = 0;
+    let lessons = 0;
+    let goodThings = 0;
+    let badThings = 0;
+
+    Object.values(data.days || {}).forEach((d) => {
+      const hasAny =
+        (d.activities?.length || 0) > 0 ||
+        (d.lessons?.length || 0) > 0 ||
+        (d.goodThings?.length || 0) > 0 ||
+        (d.badThings?.length || 0) > 0 ||
+        Boolean(d.freeNote && d.freeNote.trim());
+      if (hasAny) journalDays += 1;
+      activities += d.activities?.length || 0;
+      lessons += d.lessons?.length || 0;
+      goodThings += d.goodThings?.length || 0;
+      badThings += d.badThings?.length || 0;
+    });
+
+    return {
+      journalDays,
+      activities,
+      lessons,
+      goodThings,
+      badThings,
+      achievements: (data.achievements || []).length
+    };
+  }, [data]);
+
+  // Recent entries across all dates
+  const recentEntries = useMemo(() => {
+    const items = [];
+    Object.entries(data.days || {}).forEach(([dateStr, d]) => {
+      (d.activities || []).forEach((a) =>
+        items.push({ id: a.id, date: dateStr, category: 'activities', title: a.title, desc: a.description, createdAt: a.createdAt || dateStr })
+      );
+      (d.lessons || []).forEach((l) =>
+        items.push({ id: l.id, date: dateStr, category: 'lessons', title: l.title, desc: l.description, createdAt: l.createdAt || dateStr })
+      );
+      (d.goodThings || []).forEach((g) =>
+        items.push({ id: g.id, date: dateStr, category: 'goodThings', title: g.title, desc: g.description, createdAt: g.createdAt || dateStr })
+      );
+      (d.badThings || []).forEach((b) =>
+        items.push({ id: b.id, date: dateStr, category: 'badThings', title: b.title, desc: b.description, createdAt: b.createdAt || dateStr })
+      );
+      if (d.freeNote && d.freeNote.trim()) {
+        items.push({
+          id: `free_${dateStr}`,
+          date: dateStr,
+          category: 'freeNotes',
+          title: 'Catatan Bebas Harian',
+          desc: d.freeNote.trim(),
+          createdAt: dateStr
+        });
+      }
+    });
+    return items
+      .sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt).localeCompare(String(a.createdAt)))
+      .slice(0, 6);
+  }, [data.days]);
+
+  // Current month overview (based on Jakarta current month)
+  const currentMonthSummary = useMemo(() => {
+    const ymPrefix = `${jakartaNow.year}-${String(jakartaNow.month).padStart(2, '0')}`;
+    let activeDays = 0;
+    let totalItems = 0;
+    let lessonsCount = 0;
+    let goodCount = 0;
+
+    Object.entries(data.days || {}).forEach(([dateStr, d]) => {
+      if (dateStr.startsWith(ymPrefix)) {
+        const count =
+          (d.activities?.length || 0) +
+          (d.lessons?.length || 0) +
+          (d.goodThings?.length || 0) +
+          (d.badThings?.length || 0) +
+          (d.freeNote && d.freeNote.trim() ? 1 : 0);
+        if (count > 0) {
+          activeDays += 1;
+          totalItems += count;
+          lessonsCount += d.lessons?.length || 0;
+          goodCount += d.goodThings?.length || 0;
+        }
+      }
+    });
+
+    const achCount = (data.achievements || []).filter((a) => a.date?.startsWith(ymPrefix)).length;
+
+    return {
+      monthName: `${MONTHS_ID[jakartaNow.month - 1]} ${jakartaNow.year}`,
+      activeDays,
+      totalItems,
+      lessonsCount,
+      goodCount,
+      achCount
+    };
+  }, [data, jakartaNow.year, jakartaNow.month]);
+
+  return (
+    <div className="space-y-6 pb-8">
+      {/* A. Welcome Section */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-7 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-blue-50 text-[#0071E3] dark:bg-blue-500/15 dark:text-[#0A84FF] mb-2.5">
+              <CalendarDays className="w-3.5 h-3.5" />
+              <span>{formatIndonesianFullDate(todayStr)} • WIB</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
+              {greeting}.
+            </h1>
+            <p className="text-sm text-[#6E6E73] dark:text-zinc-400 mt-1">
+              Dokumentasikan langkah, pelajaran, dan perjalanan hidup Anda hari ini.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800">
+              <span className="text-xs font-medium text-[#6E6E73] dark:text-zinc-400">Tahun Aktif:</span>
+              <select
+                value={activeYear}
+                onChange={(e) => setActiveYear(Number(e.target.value))}
+                className="bg-transparent text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y} className="dark:bg-zinc-900">{y}</option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              onClick={() => onOpenDate(todayStr)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-white bg-[#0071E3] hover:bg-[#0062C4] dark:bg-[#0A84FF] dark:hover:bg-blue-500 shadow-sm transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Jurnal Hari Ini</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* B. Daily Summary (Today) */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-base sm:text-lg font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+              Ringkasan Hari Ini
+            </h2>
+            <p className="text-xs text-[#6E6E73] dark:text-zinc-400">
+              {formatIndonesianDate(todayStr)}
+            </p>
+          </div>
+          {todayTotalCount > 0 && (
+            <button
+              onClick={() => onOpenDate(todayStr)}
+              className="text-xs sm:text-sm font-medium text-[#0071E3] dark:text-[#0A84FF] hover:underline"
+            >
+              Buka Detail Hari Ini →
+            </button>
+          )}
+        </div>
+
+        {todayTotalCount === 0 ? (
+          <div className="rounded-2xl bg-[#F5F5F7]/80 dark:bg-zinc-900/70 border border-dashed border-slate-300/80 dark:border-zinc-700 p-6 sm:p-8 text-center">
+            <div className="w-11 h-11 rounded-2xl bg-white dark:bg-zinc-800 shadow-sm flex items-center justify-center mx-auto mb-3 text-[#0071E3] dark:text-[#0A84FF]">
+              <Edit3 className="w-5 h-5" />
+            </div>
+            <h3 className="text-sm sm:text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+              Belum ada catatan untuk hari ini
+            </h3>
+            <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400 max-w-md mx-auto mt-1 mb-4">
+              Abadikan kegiatan yang Anda lakukan, pelajaran baru yang didapat, atau hal baik yang terjadi hari ini.
+            </p>
+            <button
+              onClick={() => onOpenDate(todayStr)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-white bg-[#0071E3] hover:bg-[#0062C4] dark:bg-[#0A84FF] dark:hover:bg-blue-500 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Mulai Menulis Hari Ini</span>
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <button
+                onClick={() => onOpenDate(todayStr, 'activities')}
+                className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 text-left hover:ring-1 hover:ring-[#0071E3] transition-all"
+              >
+                <div className="text-xs text-[#6E6E73] dark:text-zinc-400">Activities</div>
+                <div className="text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] mt-0.5">
+                  {todayDay.activities.length}
+                </div>
+              </button>
+              <button
+                onClick={() => onOpenDate(todayStr, 'lessons')}
+                className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 text-left hover:ring-1 hover:ring-purple-500 transition-all"
+              >
+                <div className="text-xs text-[#6E6E73] dark:text-zinc-400">Lessons Learned</div>
+                <div className="text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] mt-0.5">
+                  {todayDay.lessons.length}
+                </div>
+              </button>
+              <button
+                onClick={() => onOpenDate(todayStr, 'goodThings')}
+                className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 text-left hover:ring-1 hover:ring-emerald-500 transition-all"
+              >
+                <div className="text-xs text-[#6E6E73] dark:text-zinc-400">Good Things</div>
+                <div className="text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] mt-0.5">
+                  {todayDay.goodThings.length}
+                </div>
+              </button>
+              <button
+                onClick={() => onOpenDate(todayStr, 'badThings')}
+                className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 text-left hover:ring-1 hover:ring-amber-500 transition-all"
+              >
+                <div className="text-xs text-[#6E6E73] dark:text-zinc-400">Challenges</div>
+                <div className="text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] mt-0.5">
+                  {todayDay.badThings.length}
+                </div>
+              </button>
+              <button
+                onClick={() => onNavigate('achievements')}
+                className="col-span-2 sm:col-span-1 p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 text-left hover:ring-1 hover:ring-indigo-500 transition-all"
+              >
+                <div className="text-xs text-[#6E6E73] dark:text-zinc-400">Achievements</div>
+                <div className="text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] mt-0.5">
+                  {todayAchievements.length}
+                </div>
+              </button>
+            </div>
+
+            {/* Quick preview of today's items */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {todayDay.activities.slice(0, 2).map((act) => (
+                <div key={act.id} className="p-3 rounded-xl border border-slate-200/70 dark:border-zinc-800 flex items-start gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-[#0071E3] mt-1.5 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-[#0071E3] dark:text-[#0A84FF]">
+                      Aktivitas {act.time ? `• ${act.time}` : ''}
+                    </div>
+                    <div className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] truncate">{act.title}</div>
+                  </div>
+                </div>
+              ))}
+              {todayDay.lessons.slice(0, 2).map((les) => (
+                <div key={les.id} className="p-3 rounded-xl border border-slate-200/70 dark:border-zinc-800 flex items-start gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-purple-500 mt-1.5 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-purple-600 dark:text-purple-400">Pembelajaran</div>
+                    <div className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] truncate">{les.title}</div>
+                  </div>
+                </div>
+              ))}
+              {todayDay.goodThings.slice(0, 2).map((good) => (
+                <div key={good.id} className="p-3 rounded-xl border border-slate-200/70 dark:border-zinc-800 flex items-start gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Hal Positif</div>
+                    <div className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] truncate">{good.title}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* C. Journal Overview (All-Time Metrics) */}
+      <div>
+        <h2 className="text-base sm:text-lg font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] mb-3 px-0.5">
+          Ikhtisar Perjalanan Hidup
+        </h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {[
+            { label: 'Hari Tercatat', val: overview.journalDays, icon: CalendarIcon, accent: 'text-[#0071E3] dark:text-[#0A84FF]' },
+            { label: 'Total Kegiatan', val: overview.activities, icon: Clock, accent: 'text-sky-600 dark:text-sky-400' },
+            { label: 'Pembelajaran', val: overview.lessons, icon: BookOpen, accent: 'text-purple-600 dark:text-purple-400' },
+            { label: 'Hal Positif', val: overview.goodThings, icon: Smile, accent: 'text-emerald-600 dark:text-emerald-400' },
+            { label: 'Tantangan', val: overview.badThings, icon: AlertTriangle, accent: 'text-amber-600 dark:text-amber-400' },
+            { label: 'Pencapaian', val: overview.achievements, icon: Award, accent: 'text-indigo-600 dark:text-indigo-400' }
+          ].map((stat) => {
+            const IconComp = stat.icon;
+            return (
+              <div
+                key={stat.label}
+                className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-4 shadow-sm"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <IconComp className={`w-4 h-4 ${stat.accent}`} />
+                </div>
+                <div className="text-2xl font-bold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  {stat.val}
+                </div>
+                <div className="text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mt-0.5">
+                  {stat.label}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* D. Recent Entries & E. Monthly Overview */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        {/* Recent Entries */}
+        <div className="lg:col-span-2 rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-base sm:text-lg font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+              Catatan Terbaru
+            </h2>
+            <button
+              onClick={() => onNavigate('timeline')}
+              className="text-xs sm:text-sm font-medium text-[#0071E3] dark:text-[#0A84FF] hover:underline"
+            >
+              Lihat Timeline →
+            </button>
+          </div>
+
+          {recentEntries.length === 0 ? (
+            <div className="py-10 text-center text-sm text-[#6E6E73] dark:text-zinc-400">
+              Belum ada catatan yang tersimpan. Mulai tulis jurnal harian pertama Anda.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {recentEntries.map((item) => {
+                const catMeta = ENTRY_CATEGORIES[item.category];
+                return (
+                  <button
+                    key={`${item.category}_${item.id}`}
+                    onClick={() => onOpenDate(item.date, item.category)}
+                    className="w-full text-left p-3.5 rounded-xl bg-[#F5F5F7]/60 dark:bg-zinc-900/60 hover:bg-[#F5F5F7] dark:hover:bg-zinc-900 border border-transparent hover:border-slate-200/80 dark:hover:border-zinc-700 transition-all"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${catMeta.bgLight} ${catMeta.bgDark}`}>
+                        {catMeta.labelId}
+                      </span>
+                      <span className="text-xs text-[#6E6E73] dark:text-zinc-400">
+                        {formatIndonesianDate(item.date)}
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] line-clamp-1">
+                      {item.title}
+                    </div>
+                    {item.desc && (
+                      <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mt-0.5 line-clamp-1">
+                        {item.desc}
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Monthly Overview */}
+        <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <h2 className="text-base sm:text-lg font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                Bulan Berjalan
+              </h2>
+              <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 dark:bg-zinc-800 text-[#6E6E73] dark:text-zinc-300">
+                {currentMonthSummary.monthName}
+              </span>
+            </div>
+            <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mb-5">
+              Ringkasan konsistensi dokumentasi bulan ini.
+            </p>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+                <span className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400">Hari Aktif Menulis</span>
+                <span className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  {currentMonthSummary.activeDays} hari
+                </span>
+              </div>
+              <div className="flex items-center justify-between p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+                <span className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400">Total Entri Jurnal</span>
+                <span className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  {currentMonthSummary.totalItems} entri
+                </span>
+              </div>
+              <div className="flex items-center justify-between p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+                <span className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400">Pembelajaran Baru</span>
+                <span className="text-sm sm:text-base font-bold text-purple-600 dark:text-purple-400">
+                  {currentMonthSummary.lessonsCount}
+                </span>
+              </div>
+              <div className="flex items-center justify-between p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+                <span className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400">Pencapaian Bulan Ini</span>
+                <span className="text-sm sm:text-base font-bold text-emerald-600 dark:text-emerald-400">
+                  {currentMonthSummary.achCount}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            onClick={() => onNavigate('calendar')}
+            className="mt-5 w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-medium text-[#0071E3] dark:text-[#0A84FF] bg-blue-50/80 hover:bg-blue-100/80 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 transition-colors"
+          >
+            Buka Kalender Bulanan
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 5. DAILY JOURNAL DETAIL VIEW (CORE 5-CATEGORY SYSTEM)
+// ============================================================================
+
+function DailyJournalView({ dateStr, initialTab = 'activities', data, onUpdateDay, onBack, onChangeDate, showToast }) {
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const dayData = data.days[dateStr] || createEmptyDay();
+
+  // Form states for adding/editing items
+  const [editingId, setEditingId] = useState(null);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [time, setTime] = useState('');
+  const [source, setSource] = useState('');
+  const [subCategory, setSubCategory] = useState('Kehidupan');
+  const [isFormOpen, setIsFormOpen] = useState(false);
+
+  // Free notes autosave state
+  const [freeNoteDraft, setFreeNoteDraft] = useState(dayData.freeNote || '');
+  const [noteSaveStatus, setNoteSaveStatus] = useState('Tersimpan');
+
+  // Confirm delete state
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab || 'activities');
+  }, [initialTab]);
+
+  useEffect(() => {
+    const current = data.days[dateStr] || createEmptyDay();
+    setFreeNoteDraft(current.freeNote || '');
+    setNoteSaveStatus('Tersimpan otomatis');
+    resetForm();
+  }, [dateStr]);
+
+  // Debounced autosave for Free Notes
+  useEffect(() => {
+    const currentSaved = (data.days[dateStr]?.freeNote) || '';
+    if (freeNoteDraft === currentSaved) return;
+
+    setNoteSaveStatus('Menyimpan...');
+    const timer = setTimeout(() => {
+      onUpdateDay(dateStr, (prevDay) => ({
+        ...prevDay,
+        freeNote: freeNoteDraft
+      }));
+      setNoteSaveStatus('Tersimpan otomatis');
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [freeNoteDraft, dateStr]);
+
+  function resetForm() {
+    setEditingId(null);
+    setTitle('');
+    setDescription('');
+    setTime('');
+    setSource('');
+    setSubCategory('Kehidupan');
+    setIsFormOpen(false);
+  }
+
+  function handleStartEdit(item) {
+    setEditingId(item.id);
+    setTitle(item.title || '');
+    setDescription(item.description || '');
+    setTime(item.time || '');
+    setSource(item.source || '');
+    setSubCategory(item.subCategory || 'Kehidupan');
+    setIsFormOpen(true);
+  }
+
+  function handleSaveEntry(e) {
+    e.preventDefault();
+    if (!title.trim()) return;
+
+    const nowJakarta = getJakartaNow();
+    const timestampLabel = `${formatIndonesianDate(nowJakarta.dateStr)} ${nowJakarta.timeStr} WIB`;
+
+    onUpdateDay(dateStr, (prevDay) => {
+      const list = [...(prevDay[activeTab] || [])];
+      if (editingId) {
+        const idx = list.findIndex((x) => x.id === editingId);
+        if (idx !== -1) {
+          list[idx] = {
+            ...list[idx],
+            title: title.trim(),
+            description: description.trim(),
+            ...(activeTab === 'activities' ? { time: time.trim() } : {}),
+            ...(activeTab === 'lessons' ? { source: source.trim(), subCategory } : {}),
+            updatedAt: timestampLabel
+          };
+        }
+      } else {
+        const newEntry = {
+          id: generateId(activeTab),
+          title: title.trim(),
+          description: description.trim(),
+          date: dateStr,
+          createdAt: timestampLabel,
+          ...(activeTab === 'activities' ? { time: time.trim() } : {}),
+          ...(activeTab === 'lessons' ? { source: source.trim(), subCategory } : {})
+        };
+        list.unshift(newEntry);
+      }
+      return {
+        ...prevDay,
+        [activeTab]: list
+      };
+    });
+
+    showToast(editingId ? 'Catatan berhasil diperbarui' : 'Catatan berhasil ditambahkan');
+    resetForm();
+  }
+
+  function confirmDeleteEntry() {
+    if (!deleteTarget) return;
+    const { category, id } = deleteTarget;
+    onUpdateDay(dateStr, (prevDay) => ({
+      ...prevDay,
+      [category]: (prevDay[category] || []).filter((item) => item.id !== id)
+    }));
+    setDeleteTarget(null);
+    showToast('Catatan telah dihapus');
+  }
+
+  const tabs = [
+    { key: 'activities', label: 'Daily Activities', short: 'Aktivitas', count: dayData.activities.length },
+    { key: 'lessons', label: 'Lessons Learned', short: 'Pelajaran', count: dayData.lessons.length },
+    { key: 'goodThings', label: 'Good Things', short: 'Hal Baik', count: dayData.goodThings.length },
+    { key: 'badThings', label: 'Bad Things & Challenges', short: 'Tantangan', count: dayData.badThings.length },
+    { key: 'freeNotes', label: 'Daily Free Notes', short: 'Catatan Bebas', count: dayData.freeNote?.trim() ? 1 : 0 }
+  ];
+
+  const currentItems = activeTab !== 'freeNotes' ? (dayData[activeTab] || []) : [];
+
+  const categoryPrompts = {
+    activities: {
+      heading: 'Daily Activities',
+      sub: 'Catat aktivitas, pekerjaan, olahraga, atau rutinitas yang Anda jalani hari ini.',
+      titlePlaceholder: 'Judul kegiatan (misal: Menyelesaikan laporan proyek, Lari pagi 5 km)',
+      descPlaceholder: 'Deskripsi detail kegiatan (opsional)...',
+      addLabel: 'Tambah Aktivitas'
+    },
+    lessons: {
+      heading: 'Lessons Learned',
+      sub: 'Dokumentasikan ilmu baru, wawasan, atau pelajaran berharga yang diperoleh hari ini.',
+      titlePlaceholder: 'Judul pembelajaran (misal: Pentingnya manajemen energi dibanding waktu)',
+      descPlaceholder: 'Apa inti pelajaran ini dan bagaimana Anda bisa menerapkannya?',
+      addLabel: 'Tambah Pembelajaran'
+    },
+    goodThings: {
+      heading: 'Good Things',
+      sub: 'Hal baik, keberuntungan kecil, kabar menyenangkan, atau kebaikan yang Anda temui.',
+      titlePlaceholder: 'Hal baik hari ini (misal: Mendapat apresiasi rekan kerja, Kopi pagi yang tenang)',
+      descPlaceholder: 'Ceritakan momen positif tersebut...',
+      addLabel: 'Tambah Hal Positif'
+    },
+    badThings: {
+      heading: 'Bad Things & Challenges',
+      sub: 'Catat kendala, kesalahan, atau tantangan secara objektif sebagai bahan refleksi tanpa menghakimi diri.',
+      titlePlaceholder: 'Tantangan / kendala (misal: Terlambat memulai fokus kerja, Miskomunikasi tim)',
+      descPlaceholder: 'Apa yang sebenarnya terjadi dan apa yang bisa dipahami dari situasi ini?',
+      addLabel: 'Tambah Tantangan'
+    }
+  };
+
+  return (
+    <div className="space-y-5 pb-10">
+      {/* Top Date Navigation Bar */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-4 sm:p-5 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={onBack}
+              className="p-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-[#1D1D1F] dark:text-zinc-200 transition-colors"
+              title="Kembali"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div>
+              <div className="text-xs font-medium text-[#0071E3] dark:text-[#0A84FF]">
+                Jurnal Harian
+              </div>
+              <h1 className="text-lg sm:text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                {formatIndonesianFullDate(dateStr)}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <button
+              onClick={() => onChangeDate(shiftDateStr(dateStr, -1))}
+              className="p-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-[#1D1D1F] dark:text-zinc-200 transition-colors"
+              title="Hari Sebelumnya"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <input
+              type="date"
+              value={dateStr}
+              onChange={(e) => e.target.value && onChangeDate(e.target.value)}
+              className="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 text-[#1D1D1F] dark:text-zinc-200 focus:outline-none"
+            />
+
+            <button
+              onClick={() => onChangeDate(shiftDateStr(dateStr, 1))}
+              className="p-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-[#1D1D1F] dark:text-zinc-200 transition-colors"
+              title="Hari Berikutnya"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* 5 Category Tabs */}
+        <div className="mt-4 pt-3 border-t border-slate-200/70 dark:border-zinc-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {tabs.map((t) => {
+            const active = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                onClick={() => {
+                  setActiveTab(t.key);
+                  resetForm();
+                }}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition-all ${
+                  active
+                    ? 'bg-[#0071E3] text-white dark:bg-[#0A84FF] shadow-sm'
+                    : 'bg-[#F5F5F7] dark:bg-zinc-900 text-[#6E6E73] dark:text-zinc-400 hover:text-[#1D1D1F] dark:hover:text-zinc-200'
+                }`}
+              >
+                <span className="hidden sm:inline">{t.label}</span>
+                <span className="sm:hidden">{t.short}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[11px] font-semibold ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-200/80 dark:bg-zinc-800 text-[#1D1D1F] dark:text-zinc-300'
+                  }`}
+                >
+                  {t.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Content Area */}
+      {activeTab === 'freeNotes' ? (
+        <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 className="text-base sm:text-lg font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                Daily Free Notes
+              </h2>
+              <p className="text-xs text-[#6E6E73] dark:text-zinc-400">
+                Ruang bebas untuk menulis cerita, pemikiran, atau refleksi panjang tanpa batasan kategori.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-1 rounded-full self-start">
+              <Check className="w-3.5 h-3.5" />
+              <span>{noteSaveStatus}</span>
+            </div>
+          </div>
+
+          <textarea
+            value={freeNoteDraft}
+            onChange={(e) => setFreeNoteDraft(e.target.value)}
+            rows={12}
+            placeholder="Tuliskan apa saja yang ada di pikiran Anda hari ini..."
+            className="w-full rounded-2xl p-4 text-sm sm:text-base leading-relaxed bg-[#F5F5F7]/70 dark:bg-zinc-900/80 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#6E6E73] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/40 resize-y"
+          />
+
+          <div className="mt-3 flex items-center justify-between text-xs text-[#6E6E73] dark:text-zinc-400">
+            <span>
+              {freeNoteDraft.trim() ? freeNoteDraft.trim().split(/\s+/).length : 0} kata • {freeNoteDraft.length} karakter
+            </span>
+            <span>Tanggal: {formatIndonesianDate(dateStr)}</span>
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm space-y-5">
+          {/* Category Header & Add Button */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base sm:text-lg font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                {categoryPrompts[activeTab].heading}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400 mt-0.5">
+                {categoryPrompts[activeTab].sub}
+              </p>
+            </div>
+            {!isFormOpen && (
+              <button
+                onClick={() => setIsFormOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-white bg-[#0071E3] hover:bg-[#0062C4] dark:bg-[#0A84FF] dark:hover:bg-blue-500 shadow-sm shrink-0 self-start"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{categoryPrompts[activeTab].addLabel}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Add / Edit Entry Form */}
+          {isFormOpen && (
+            <form
+              onSubmit={handleSaveEntry}
+              className="rounded-2xl bg-[#F5F5F7]/80 dark:bg-zinc-900/90 border border-slate-200/80 dark:border-zinc-800 p-4 sm:p-5 space-y-3.5"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#0071E3] dark:text-[#0A84FF]">
+                  {editingId ? 'Edit Catatan' : categoryPrompts[activeTab].addLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="text-xs text-[#6E6E73] hover:text-[#1D1D1F] dark:hover:text-zinc-200"
+                >
+                  Batal
+                </button>
+              </div>
+
+              <div>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={categoryPrompts[activeTab].titlePlaceholder}
+                  className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-white dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/40"
+                />
+              </div>
+
+              {activeTab === 'activities' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                      Waktu Kegiatan (Opsional)
+                    </label>
+                    <input
+                      type="time"
+                      value={time}
+                      onChange={(e) => setTime(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-xl text-sm bg-white dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'lessons' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                      Kategori Pembelajaran (Opsional)
+                    </label>
+                    <select
+                      value={subCategory}
+                      onChange={(e) => setSubCategory(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-xl text-sm bg-white dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                    >
+                      {LESSON_SUBCATEGORIES.map((sc) => (
+                        <option key={sc} value={sc}>{sc}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                      Sumber Pembelajaran (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={source}
+                      onChange={(e) => setSource(e.target.value)}
+                      placeholder="Buku, pengalaman langsung, diskusi, artikel..."
+                      className="w-full px-3.5 py-2 rounded-xl text-sm bg-white dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <textarea
+                  rows={4}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder={categoryPrompts[activeTab].descPlaceholder}
+                  className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-white dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/40 resize-y"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-[#6E6E73] hover:text-[#1D1D1F] dark:text-zinc-400 dark:hover:text-zinc-200"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-white bg-[#0071E3] hover:bg-[#0062C4] dark:bg-[#0A84FF] dark:hover:bg-blue-500 shadow-sm"
+                >
+                  {editingId ? 'Simpan Perubahan' : 'Simpan Catatan'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Entries List */}
+          {currentItems.length === 0 ? (
+            <div className="py-10 text-center rounded-2xl bg-[#F5F5F7]/50 dark:bg-zinc-900/40 border border-dashed border-slate-200 dark:border-zinc-800">
+              <p className="text-sm font-medium text-[#1D1D1F] dark:text-zinc-300">
+                Belum ada entri di kategori ini pada {formatIndonesianDate(dateStr)}
+              </p>
+              <p className="text-xs text-[#6E6E73] dark:text-zinc-500 mt-1">
+                Klik tombol "{categoryPrompts[activeTab].addLabel}" di atas untuk menambahkan catatan baru.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {currentItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-4 rounded-2xl bg-[#F5F5F7]/60 dark:bg-zinc-900/70 border border-slate-200/70 dark:border-zinc-800 transition-all"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.time && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 text-[#0071E3] dark:bg-blue-500/15 dark:text-[#0A84FF]">
+                            <Clock className="w-3 h-3" />
+                            {item.time} WIB
+                          </span>
+                        )}
+                        {item.subCategory && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-purple-50 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300">
+                            {item.subCategory}
+                          </span>
+                        )}
+                        {item.source && (
+                          <span className="text-xs text-[#6E6E73] dark:text-zinc-400">
+                            Sumber: {item.source}
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="text-sm sm:text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                        {item.title}
+                      </h3>
+
+                      {item.description && (
+                        <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-300 whitespace-pre-line leading-relaxed pt-1">
+                          {item.description}
+                        </p>
+                      )}
+
+                      {item.createdAt && (
+                        <div className="text-[11px] text-[#6E6E73]/80 dark:text-zinc-500 pt-1.5">
+                          Dicatat pada {item.createdAt}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => handleStartEdit(item)}
+                        className="p-2 rounded-xl text-[#6E6E73] hover:text-[#0071E3] hover:bg-white dark:hover:bg-zinc-800 transition-colors"
+                        title="Edit catatan"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setDeleteTarget({ category: activeTab, id: item.id })}
+                        className="p-2 rounded-xl text-[#6E6E73] hover:text-red-600 hover:bg-white dark:hover:bg-zinc-800 transition-colors"
+                        title="Hapus catatan"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Hapus Catatan Ini?"
+        message="Catatan yang dihapus tidak dapat dikembalikan kecuali Anda memiliki file backup JSON."
+        confirmLabel="Ya, Hapus"
+        onConfirm={confirmDeleteEntry}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
+  );
+}
+
+// ============================================================================
+// 6. CALENDAR VIEW (MONDAY-FIRST INTERACTIVE MONTHLY CALENDAR)
+// ============================================================================
+
+function CalendarView({ data, activeYear, setActiveYear, availableYears, onOpenDate }) {
+  const jakartaNow = getJakartaNow();
+  const [viewYear, setViewYear] = useState(activeYear || jakartaNow.year);
+  const [viewMonth, setViewMonth] = useState(jakartaNow.month - 1); // 0..11
+
+  useEffect(() => {
+    setViewYear(activeYear);
+  }, [activeYear]);
+
+  function handlePrevMonth() {
+    if (viewMonth === 0) {
+      const ny = viewYear - 1;
+      setViewYear(ny);
+      setActiveYear(ny);
+      setViewMonth(11);
+    } else {
+      setViewMonth(viewMonth - 1);
+    }
+  }
+
+  function handleNextMonth() {
+    if (viewMonth === 11) {
+      const ny = viewYear + 1;
+      setViewYear(ny);
+      setActiveYear(ny);
+      setViewMonth(0);
+    } else {
+      setViewMonth(viewMonth + 1);
+    }
+  }
+
+  function handleGoToday() {
+    const now = getJakartaNow();
+    setViewYear(now.year);
+    setActiveYear(now.year);
+    setViewMonth(now.month - 1);
+  }
+
+  // Generate Monday-first calendar grid cells
+  const calendarCells = useMemo(() => {
+    const firstDayUtc = new Date(Date.UTC(viewYear, viewMonth, 1, 12, 0, 0));
+    // getUTCDay(): 0 = Sun, 1 = Mon ... 6 = Sat -> convert to Mon=0 .. Sun=6
+    const startOffset = (firstDayUtc.getUTCDay() + 6) % 7;
+    const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0, 12, 0, 0)).getUTCDate();
+
+    const cells = [];
+    for (let i = 0; i < startOffset; i++) {
+      cells.push(null);
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const dayRecord = data.days[dateStr];
+      const achCount = (data.achievements || []).filter((a) => a.date === dateStr).length;
+
+      const actCount = dayRecord?.activities?.length || 0;
+      const lesCount = dayRecord?.lessons?.length || 0;
+      const goodCount = dayRecord?.goodThings?.length || 0;
+      const badCount = dayRecord?.badThings?.length || 0;
+      const hasNote = Boolean(dayRecord?.freeNote && dayRecord.freeNote.trim());
+
+      const totalEntries = actCount + lesCount + goodCount + badCount + (hasNote ? 1 : 0) + achCount;
+
+      cells.push({
+        dayNum: d,
+        dateStr,
+        totalEntries,
+        hasActivities: actCount > 0,
+        hasLessons: lesCount > 0,
+        hasGood: goodCount > 0,
+        hasBad: badCount > 0,
+        hasNote,
+        hasAch: achCount > 0
+      });
+    }
+    return cells;
+  }, [viewYear, viewMonth, data]);
+
+  return (
+    <div className="space-y-5 pb-8">
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-4 sm:p-6 shadow-sm">
+        {/* Calendar Header Controls */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-xl sm:text-2xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+              {MONTHS_ID[viewMonth]}
+            </h1>
+            <select
+              value={viewYear}
+              onChange={(e) => {
+                const y = Number(e.target.value);
+                setViewYear(y);
+                setActiveYear(y);
+              }}
+              className="px-3 py-1.5 rounded-xl text-sm font-semibold bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+            >
+              {availableYears.map((y) => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleGoToday}
+              className="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-[#F5F5F7] dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-[#1D1D1F] dark:text-zinc-200 transition-colors"
+            >
+              Today
+            </button>
+            <div className="flex items-center rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 p-1">
+              <button
+                onClick={handlePrevMonth}
+                className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-zinc-800 text-[#1D1D1F] dark:text-zinc-200 transition-colors"
+                title="Bulan Sebelumnya"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                onClick={handleNextMonth}
+                className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-zinc-800 text-[#1D1D1F] dark:text-zinc-200 transition-colors"
+                title="Bulan Berikutnya"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Weekday Headers (Monday First) */}
+        <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-2">
+          {WEEKDAYS_MON_FIRST.map((dayName) => (
+            <div
+              key={dayName}
+              className="text-center text-xs font-semibold text-[#6E6E73] dark:text-zinc-400 py-1.5"
+            >
+              {dayName}
+            </div>
+          ))}
+        </div>
+
+        {/* Calendar Days Grid */}
+        <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+          {calendarCells.map((cell, idx) => {
+            if (!cell) {
+              return <div key={`empty_${idx}`} className="h-16 sm:h-24 rounded-xl bg-transparent" />;
+            }
+
+            const isToday = cell.dateStr === jakartaNow.dateStr;
+            const hasJournal = cell.totalEntries > 0;
+
+            return (
+              <button
+                key={cell.dateStr}
+                onClick={() => onOpenDate(cell.dateStr)}
+                className={`group h-16 sm:h-24 p-1.5 sm:p-2.5 rounded-xl border text-left flex flex-col justify-between transition-all ${
+                  isToday
+                    ? 'border-[#0071E3] dark:border-[#0A84FF] bg-blue-50/50 dark:bg-blue-500/10 ring-1 ring-[#0071E3]/30'
+                    : hasJournal
+                    ? 'border-slate-200/90 dark:border-zinc-700 bg-[#F5F5F7]/70 dark:bg-zinc-900/80 hover:border-[#0071E3]/50'
+                    : 'border-slate-200/50 dark:border-zinc-800/80 bg-white dark:bg-[#1C1C1E] hover:bg-[#F5F5F7]/60 dark:hover:bg-zinc-900/50'
+                }`}
+              >
+                <div className="flex items-center justify-between w-full">
+                  <span
+                    className={`text-xs sm:text-sm font-semibold w-6 h-6 rounded-full flex items-center justify-center ${
+                      isToday
+                        ? 'bg-[#0071E3] dark:bg-[#0A84FF] text-white'
+                        : 'text-[#1D1D1F] dark:text-zinc-200'
+                    }`}
+                  >
+                    {cell.dayNum}
+                  </span>
+
+                  {hasJournal && (
+                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-white dark:bg-zinc-800 text-[#0071E3] dark:text-[#0A84FF] border border-slate-200/70 dark:border-zinc-700 shadow-2xs">
+                      {cell.totalEntries}
+                    </span>
+                  )}
+                </div>
+
+                {/* Category Dots */}
+                {hasJournal ? (
+                  <div className="flex flex-wrap items-center gap-1 mt-auto">
+                    {cell.hasActivities && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#0071E3]" title="Aktivitas" />}
+                    {cell.hasLessons && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-purple-500" title="Pembelajaran" />}
+                    {cell.hasGood && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-500" title="Hal Positif" />}
+                    {cell.hasBad && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-amber-500" title="Tantangan" />}
+                    {cell.hasNote && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-slate-500" title="Catatan Bebas" />}
+                    {cell.hasAch && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-indigo-500" title="Pencapaian" />}
+                  </div>
+                ) : (
+                  <span className="text-[10px] text-transparent group-hover:text-[#6E6E73] dark:group-hover:text-zinc-500 transition-colors hidden sm:inline">
+                    + Tulis
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Legend */}
+        <div className="mt-5 pt-4 border-t border-slate-200/70 dark:border-zinc-800 flex flex-wrap items-center gap-4 text-xs text-[#6E6E73] dark:text-zinc-400">
+          <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#0071E3]" /> Aktivitas</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-purple-500" /> Pembelajaran</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Hal Positif</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-amber-500" /> Tantangan</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-slate-500" /> Catatan Bebas</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-indigo-500" /> Pencapaian</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 7. TIMELINE VIEW (CHRONOLOGICAL LIFE STREAM)
+// ============================================================================
+
+function TimelineView({ data, activeYear, availableYears, onOpenDate, onNavigate }) {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [yearFilter, setYearFilter] = useState(String(activeYear));
+  const [monthFilter, setMonthFilter] = useState('all');
+
+  const timelineItems = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const entries = [];
+
+    Object.entries(data.days || {}).forEach(([dateStr, d]) => {
+      const y = dateStr.slice(0, 4);
+      const m = dateStr.slice(5, 7);
+
+      if (yearFilter !== 'all' && y !== yearFilter) return;
+      if (monthFilter !== 'all' && m !== String(monthFilter).padStart(2, '0')) return;
+
+      if (categoryFilter === 'all' || categoryFilter === 'activities') {
+        (d.activities || []).forEach((item) => {
+          entries.push({
+            id: item.id,
+            date: dateStr,
+            time: item.time,
+            category: 'activities',
+            title: item.title,
+            description: item.description,
+            meta: item.time ? `${item.time} WIB` : ''
+          });
+        });
+      }
+
+      if (categoryFilter === 'all' || categoryFilter === 'lessons') {
+        (d.lessons || []).forEach((item) => {
+          entries.push({
+            id: item.id,
+            date: dateStr,
+            category: 'lessons',
+            title: item.title,
+            description: item.description,
+            meta: [item.subCategory, item.source].filter(Boolean).join(' • ')
+          });
+        });
+      }
+
+      if (categoryFilter === 'all' || categoryFilter === 'goodThings') {
+        (d.goodThings || []).forEach((item) => {
+          entries.push({
+            id: item.id,
+            date: dateStr,
+            category: 'goodThings',
+            title: item.title,
+            description: item.description,
+            meta: ''
+          });
+        });
+      }
+
+      if (categoryFilter === 'all' || categoryFilter === 'badThings') {
+        (d.badThings || []).forEach((item) => {
+          entries.push({
+            id: item.id,
+            date: dateStr,
+            category: 'badThings',
+            title: item.title,
+            description: item.description,
+            meta: ''
+          });
+        });
+      }
+
+      if ((categoryFilter === 'all' || categoryFilter === 'freeNotes') && d.freeNote && d.freeNote.trim()) {
+        entries.push({
+          id: `free_${dateStr}`,
+          date: dateStr,
+          category: 'freeNotes',
+          title: 'Catatan Bebas Harian',
+          description: d.freeNote.trim(),
+          meta: ''
+        });
+      }
+    });
+
+    if (categoryFilter === 'all' || categoryFilter === 'achievements') {
+      (data.achievements || []).forEach((ach) => {
+        const y = ach.date?.slice(0, 4);
+        const m = ach.date?.slice(5, 7);
+        if (yearFilter !== 'all' && y !== yearFilter) return;
+        if (monthFilter !== 'all' && m !== String(monthFilter).padStart(2, '0')) return;
+
+        entries.push({
+          id: ach.id,
+          date: ach.date,
+          category: 'achievements',
+          title: ach.title,
+          description: ach.description,
+          meta: [ach.category, ach.level].filter(Boolean).join(' • ')
+        });
+      });
+    }
+
+    return entries
+      .filter((e) => {
+        if (!q) return true;
+        return `${e.title} ${e.description || ''} ${e.meta || ''}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [data, searchTerm, categoryFilter, yearFilter, monthFilter]);
+
+  return (
+    <div className="space-y-5 pb-10">
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm">
+        <div className="mb-4">
+          <h1 className="text-xl sm:text-2xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+            Timeline Perjalanan
+          </h1>
+          <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400 mt-0.5">
+            Alur kronologis seluruh catatan, pelajaran, momen baik, dan pencapaian hidup Anda.
+          </p>
+        </div>
+
+        {/* Search & Filter Controls */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="relative sm:col-span-2 lg:col-span-1">
+            <Search className="w-4 h-4 text-[#6E6E73] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Cari di timeline..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl text-xs sm:text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+            />
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl text-xs sm:text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+          >
+            <option value="all">Semua Kategori</option>
+            <option value="activities">Daily Activities</option>
+            <option value="lessons">Lessons Learned</option>
+            <option value="goodThings">Good Things</option>
+            <option value="badThings">Bad Things & Challenges</option>
+            <option value="freeNotes">Daily Free Notes</option>
+            <option value="achievements">Achievements</option>
+          </select>
+
+          <select
+            value={monthFilter}
+            onChange={(e) => setMonthFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl text-xs sm:text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+          >
+            <option value="all">Semua Bulan</option>
+            {MONTHS_ID.map((m, idx) => (
+              <option key={m} value={idx + 1}>{m}</option>
+            ))}
+          </select>
+
+          <select
+            value={yearFilter}
+            onChange={(e) => setYearFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl text-xs sm:text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+          >
+            <option value="all">Semua Tahun</option>
+            {availableYears.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Chronological Timeline Stream */}
+      {timelineItems.length === 0 ? (
+        <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-12 text-center shadow-sm">
+          <Clock className="w-8 h-8 text-slate-300 dark:text-zinc-600 mx-auto mb-2.5" />
+          <h3 className="text-base font-semibold text-[#1D1D1F] dark:text-zinc-200">
+            Belum ada entri pada timeline ini
+          </h3>
+          <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400 mt-1">
+            Coba ubah filter tahun/bulan/kategori atau mulai tulis jurnal harian Anda.
+          </p>
+        </div>
+      ) : (
+        <div className="relative pl-5 sm:pl-7 space-y-4 before:content-[''] before:absolute before:left-2 sm:before:left-3 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 dark:before:bg-zinc-800">
+          {timelineItems.map((item) => {
+            const isAch = item.category === 'achievements';
+            const catMeta = isAch
+              ? {
+                  labelId: 'Pencapaian',
+                  bgLight: 'bg-indigo-50 text-indigo-700 border-indigo-200/70',
+                  bgDark: 'dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30',
+                  dot: 'bg-indigo-500'
+                }
+              : ENTRY_CATEGORIES[item.category];
+
+            return (
+              <div key={`${item.category}_${item.id}`} className="relative">
+                {/* Timeline Dot */}
+                <span
+                  className={`absolute -left-5 sm:-left-7 top-5 w-3 h-3 rounded-full ring-4 ring-[#F5F5F7] dark:ring-black ${catMeta.dot}`}
+                />
+
+                <button
+                  onClick={() => {
+                    if (isAch) {
+                      onNavigate('achievements');
+                    } else {
+                      onOpenDate(item.date, item.category);
+                    }
+                  }}
+                  className="w-full text-left rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 hover:border-[#0071E3]/40 dark:hover:border-[#0A84FF]/40 p-4 sm:p-5 shadow-sm transition-all"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2">
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-medium border ${catMeta.bgLight} ${catMeta.bgDark}`}>
+                        {catMeta.labelId}
+                      </span>
+                      {item.meta && (
+                        <span className="text-xs text-[#6E6E73] dark:text-zinc-400">
+                          {item.meta}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xs font-medium text-[#6E6E73] dark:text-zinc-400">
+                      {formatIndonesianFullDate(item.date)}
+                    </span>
+                  </div>
+
+                  <h3 className="text-sm sm:text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                    {item.title}
+                  </h3>
+
+                  {item.description && (
+                    <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-300 mt-1.5 line-clamp-3 whitespace-pre-line">
+                      {item.description}
+                    </p>
+                  )}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// 8. ACHIEVEMENT TRACKER VIEW
+// ============================================================================
+
+function AchievementsView({ data, activeYear, availableYears, onSaveAchievement, onDeleteAchievement, showToast }) {
+  const jakartaNow = getJakartaNow();
+  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
+  const [filterCat, setFilterCat] = useState('all');
+  const [filterYear, setFilterYear] = useState('all');
+
+  // Form modal state
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [date, setDate] = useState(jakartaNow.dateStr);
+  const [category, setCategory] = useState('Personal Growth');
+  const [level, setLevel] = useState('Pencapaian Kecil');
+
+  const [deleteTargetId, setDeleteTargetId] = useState(null);
+
+  function openNewForm() {
+    setEditingId(null);
+    setTitle('');
+    setDescription('');
+    setDate(jakartaNow.dateStr);
+    setCategory('Personal Growth');
+    setLevel('Pencapaian Kecil');
+    setIsFormOpen(true);
+  }
+
+  function openEditForm(ach) {
+    setEditingId(ach.id);
+    setTitle(ach.title);
+    setDescription(ach.description || '');
+    setDate(ach.date);
+    setCategory(ach.category || 'Personal Growth');
+    setLevel(ach.level || 'Pencapaian Kecil');
+    setIsFormOpen(true);
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    if (!title.trim() || !date) return;
+
+    onSaveAchievement({
+      id: editingId || generateId('ach'),
+      title: title.trim(),
+      description: description.trim(),
+      date,
+      category,
+      level,
+      createdAt: new Date().toISOString()
+    }, Boolean(editingId));
+
+    showToast(editingId ? 'Pencapaian diperbarui' : 'Pencapaian baru ditambahkan');
+    setIsFormOpen(false);
+  }
+
+  const filteredAchievements = useMemo(() => {
+    return (data.achievements || [])
+      .filter((a) => {
+        if (filterCat !== 'all' && a.category !== filterCat) return false;
+        if (filterYear !== 'all' && !a.date?.startsWith(String(filterYear))) return false;
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [data.achievements, filterCat, filterYear]);
+
+  return (
+    <div className="space-y-5 pb-10">
+      {/* Header */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+              Achievement Tracker
+            </h1>
+            <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400 mt-0.5">
+              Setiap langkah maju — baik pencapaian kecil maupun tonggak besar — layak untuk dirayakan dan dikenang.
+            </p>
+          </div>
+          <button
+            onClick={openNewForm}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-white bg-[#0071E3] hover:bg-[#0062C4] dark:bg-[#0A84FF] dark:hover:bg-blue-500 shadow-sm self-start"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Pencapaian</span>
+          </button>
+        </div>
+
+        {/* Filters & View Mode Switch */}
+        <div className="mt-4 pt-4 border-t border-slate-200/70 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={filterCat}
+              onChange={(e) => setFilterCat(e.target.value)}
+              className="px-3 py-2 rounded-xl text-xs sm:text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+            >
+              <option value="all">Semua Kategori</option>
+              {ACHIEVEMENT_CATEGORIES.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+
+            <select
+              value={filterYear}
+              onChange={(e) => setFilterYear(e.target.value)}
+              className="px-3 py-2 rounded-xl text-xs sm:text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+            >
+              <option value="all">Semua Tahun</option>
+              {availableYears.map((y) => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 p-1">
+            <button
+              onClick={() => setViewMode('grid')}
+              className={`p-1.5 rounded-lg transition-colors ${
+                viewMode === 'grid'
+                  ? 'bg-white dark:bg-zinc-800 text-[#0071E3] dark:text-[#0A84FF] shadow-2xs'
+                  : 'text-[#6E6E73] dark:text-zinc-400'
+              }`}
+              title="Tampilan Kartu"
+            >
+              <Grid className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => setViewMode('list')}
+              className={`p-1.5 rounded-lg transition-colors ${
+                viewMode === 'list'
+                  ? 'bg-white dark:bg-zinc-800 text-[#0071E3] dark:text-[#0A84FF] shadow-2xs'
+                  : 'text-[#6E6E73] dark:text-zinc-400'
+              }`}
+              title="Tampilan Daftar"
+            >
+              <List className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Add / Edit Form Card */}
+      {isFormOpen && (
+        <form
+          onSubmit={handleSubmit}
+          className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-[#0071E3]/40 dark:border-[#0A84FF]/40 p-5 sm:p-6 shadow-md space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+              {editingId ? 'Edit Pencapaian' : 'Catat Pencapaian Baru'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setIsFormOpen(false)}
+              className="p-1.5 rounded-lg text-[#6E6E73] hover:text-[#1D1D1F] dark:hover:text-zinc-200"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                Nama Pencapaian *
+              </label>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Misal: Membaca selesai 1 buku non-fiksi, Konsisten olahraga 7 hari..."
+                className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                Tanggal Pencapaian *
+              </label>
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                Kategori
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+              >
+                {ACHIEVEMENT_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                Tingkat Pencapaian (Opsional)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {ACHIEVEMENT_LEVELS.map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setLevel(lvl)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                      level === lvl
+                        ? 'bg-[#0071E3] text-white border-[#0071E3] dark:bg-[#0A84FF] dark:border-[#0A84FF]'
+                        : 'bg-[#F5F5F7] dark:bg-zinc-900 text-[#6E6E73] dark:text-zinc-400 border-slate-200/70 dark:border-zinc-800'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                Deskripsi & Cerita Singkat
+              </label>
+              <textarea
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Ceritakan proses dan makna pencapaian ini bagi Anda..."
+                className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsFormOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-[#6E6E73] hover:text-[#1D1D1F] dark:text-zinc-400"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-white bg-[#0071E3] hover:bg-[#0062C4] dark:bg-[#0A84FF] shadow-sm"
+            >
+              {editingId ? 'Simpan Perubahan' : 'Simpan Pencapaian'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Achievements List / Grid */}
+      {filteredAchievements.length === 0 ? (
+        <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-12 text-center shadow-sm">
+          <Award className="w-9 h-9 text-slate-300 dark:text-zinc-600 mx-auto mb-2.5" />
+          <h3 className="text-base font-semibold text-[#1D1D1F] dark:text-zinc-200">
+            Belum ada pencapaian yang tercatat
+          </h3>
+          <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400 mt-1 max-w-md mx-auto">
+            Mulai dokumentasikan keberhasilan kecil maupun besar Anda agar dapat dikenang di masa depan.
+          </p>
+        </div>
+      ) : (
+        <div className={viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'space-y-3'}>
+          {filteredAchievements.map((ach) => (
+            <div
+              key={ach.id}
+              className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 shadow-sm flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2 mb-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2.5 py-0.5 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                      {ach.category}
+                    </span>
+                    {ach.level && (
+                      <span className="px-2.5 py-0.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                        {ach.level}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => openEditForm(ach)}
+                      className="p-1.5 rounded-lg text-[#6E6E73] hover:text-[#0071E3] hover:bg-[#F5F5F7] dark:hover:bg-zinc-800"
+                      title="Edit"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setDeleteTargetId(ach.id)}
+                      className="p-1.5 rounded-lg text-[#6E6E73] hover:text-red-600 hover:bg-[#F5F5F7] dark:hover:bg-zinc-800"
+                      title="Hapus"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <h3 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  {ach.title}
+                </h3>
+
+                {ach.description && (
+                  <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-300 mt-1.5 leading-relaxed whitespace-pre-line">
+                    {ach.description}
+                  </p>
+                )}
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-zinc-800 flex items-center justify-between text-xs text-[#6E6E73] dark:text-zinc-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <Award className="w-3.5 h-3.5 text-indigo-500" />
+                  Tercapai pada
+                </span>
+                <span className="font-medium text-[#1D1D1F] dark:text-zinc-300">
+                  {formatIndonesianDate(ach.date)}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTargetId)}
+        title="Hapus Pencapaian Ini?"
+        message="Data pencapaian ini akan dihapus secara permanen dari jurnal Anda."
+        confirmLabel="Ya, Hapus"
+        onConfirm={() => {
+          onDeleteAchievement(deleteTargetId);
+          setDeleteTargetId(null);
+          showToast('Pencapaian telah dihapus');
+        }}
+        onCancel={() => setDeleteTargetId(null)}
+      />
+    </div>
+  );
+}
+
+// ============================================================================
+// 9. COMPLETE ANALYTICS VIEW (100% REAL DATA, RECHARTS VISUALIZATIONS)
+// ============================================================================
+
+function AnalyticsView({ data, activeYear, setActiveYear, availableYears }) {
+  const [selectedYear, setSelectedYear] = useState(activeYear);
+
+  useEffect(() => {
+    setSelectedYear(activeYear);
+  }, [activeYear]);
+
+  const analytics = useMemo(() => {
+    // General all-time stats
+    let allDays = 0;
+    let allActivities = 0;
+    let allLessons = 0;
+    let allGood = 0;
+    let allBad = 0;
+    const allAchievements = (data.achievements || []).length;
+
+    Object.values(data.days || {}).forEach((d) => {
+      const hasAny =
+        (d.activities?.length || 0) > 0 ||
+        (d.lessons?.length || 0) > 0 ||
+        (d.goodThings?.length || 0) > 0 ||
+        (d.badThings?.length || 0) > 0 ||
+        Boolean(d.freeNote && d.freeNote.trim());
+      if (hasAny) allDays += 1;
+      allActivities += d.activities?.length || 0;
+      allLessons += d.lessons?.length || 0;
+      allGood += d.goodThings?.length || 0;
+      allBad += d.badThings?.length || 0;
+    });
+
+    // Monthly breakdown for selectedYear (Jan - Dec)
+    const monthly = MONTHS_SHORT_ID.map((shortName, idx) => ({
+      monthIndex: idx,
+      monthShort: shortName,
+      monthFull: MONTHS_ID[idx],
+      journalDays: 0,
+      activities: 0,
+      lessons: 0,
+      goodThings: 0,
+      badThings: 0,
+      freeNotes: 0,
+      achievements: 0,
+      totalEntries: 0
+    }));
+
+    const lessonCategoryCounts = {};
+    let yearActivities = 0;
+    let yearLessons = 0;
+    let yearGood = 0;
+    let yearBad = 0;
+    let yearFreeNotes = 0;
+
+    // Previous year comparison
+    const prevYearStr = String(selectedYear - 1);
+    let prevYearActivities = 0;
+    let prevYearTotalEntries = 0;
+
+    Object.entries(data.days || {}).forEach(([dateStr, d]) => {
+      const y = Number(dateStr.slice(0, 4));
+      const mIdx = Number(dateStr.slice(5, 7)) - 1;
+
+      const act = d.activities?.length || 0;
+      const les = d.lessons?.length || 0;
+      const good = d.goodThings?.length || 0;
+      const bad = d.badThings?.length || 0;
+      const note = d.freeNote && d.freeNote.trim() ? 1 : 0;
+      const total = act + les + good + bad + note;
+
+      if (y === selectedYear && monthly[mIdx]) {
+        if (total > 0) monthly[mIdx].journalDays += 1;
+        monthly[mIdx].activities += act;
+        monthly[mIdx].lessons += les;
+        monthly[mIdx].goodThings += good;
+        monthly[mIdx].badThings += bad;
+        monthly[mIdx].freeNotes += note;
+        monthly[mIdx].totalEntries += total;
+
+        yearActivities += act;
+        yearLessons += les;
+        yearGood += good;
+        yearBad += bad;
+        yearFreeNotes += note;
+
+        (d.lessons || []).forEach((l) => {
+          const sc = l.subCategory || 'Lainnya';
+          lessonCategoryCounts[sc] = (lessonCategoryCounts[sc] || 0) + 1;
+        });
+      } else if (String(y) === prevYearStr) {
+        prevYearActivities += act;
+        prevYearTotalEntries += total;
+      }
+    });
+
+    let yearAchievements = 0;
+    (data.achievements || []).forEach((ach) => {
+      const y = Number(ach.date?.slice(0, 4));
+      const mIdx = Number(ach.date?.slice(5, 7)) - 1;
+      if (y === selectedYear && monthly[mIdx]) {
+        monthly[mIdx].achievements += 1;
+        monthly[mIdx].totalEntries += 1;
+        yearAchievements += 1;
+      } else if (String(y) === prevYearStr) {
+        prevYearTotalEntries += 1;
+      }
+    });
+
+    const yearTotalEntries = yearActivities + yearLessons + yearGood + yearBad + yearFreeNotes + yearAchievements;
+
+    // Donut distribution for selected year
+    const categoryDistribution = [
+      { name: 'Aktivitas', value: yearActivities, color: '#0071E3' },
+      { name: 'Pembelajaran', value: yearLessons, color: '#8B5CF6' },
+      { name: 'Hal Positif', value: yearGood, color: '#10B981' },
+      { name: 'Tantangan', value: yearBad, color: '#F59E0B' },
+      { name: 'Catatan Bebas', value: yearFreeNotes, color: '#64748B' },
+      { name: 'Pencapaian', value: yearAchievements, color: '#6366F1' }
+    ].filter((c) => c.value > 0);
+
+    // Most active month & month with most entries
+    const sortedByEntries = [...monthly].sort((a, b) => b.totalEntries - a.totalEntries);
+    const topEntryMonth = sortedByEntries[0]?.totalEntries > 0 ? sortedByEntries[0] : null;
+
+    const sortedByActivities = [...monthly].sort((a, b) => b.activities - a.activities);
+    const topActivityMonth = sortedByActivities[0]?.activities > 0 ? sortedByActivities[0] : null;
+
+    const topLessonCategory = Object.entries(lessonCategoryCounts).sort((a, b) => b[1] - a[1])[0] || null;
+
+    return {
+      general: { allDays, allActivities, allLessons, allGood, allBad, allAchievements },
+      yearly: {
+        yearActivities,
+        yearLessons,
+        yearGood,
+        yearBad,
+        yearAchievements,
+        yearTotalEntries,
+        topEntryMonth,
+        topActivityMonth,
+        topLessonCategory,
+        prevYearActivities,
+        prevYearTotalEntries
+      },
+      monthly,
+      categoryDistribution
+    };
+  }, [data, selectedYear]);
+
+  const hasYearData = analytics.yearly.yearTotalEntries > 0;
+
+  return (
+    <div className="space-y-6 pb-10">
+      {/* Header & Year Selector */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+            Statistik & Analitik Jurnal
+          </h1>
+          <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400 mt-0.5">
+            Dihitung secara otomatis dan real-time berdasarkan data aktual yang Anda catat.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <span className="text-xs font-medium text-[#6E6E73] dark:text-zinc-400">Tahun Analisis:</span>
+          <select
+            value={selectedYear}
+            onChange={(e) => {
+              const y = Number(e.target.value);
+              setSelectedYear(y);
+              setActiveYear(y);
+            }}
+            className="px-3.5 py-2 rounded-xl text-sm font-semibold bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+          >
+            {availableYears.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* A. General Statistics (All Time) */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm">
+        <h2 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] mb-3.5">
+          Statistik Umum (Keseluruhan Waktu)
+        </h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {[
+            { label: 'Total Hari Jurnal', value: analytics.general.allDays },
+            { label: 'Total Kegiatan', value: analytics.general.allActivities },
+            { label: 'Total Pembelajaran', value: analytics.general.allLessons },
+            { label: 'Total Hal Positif', value: analytics.general.allGood },
+            { label: 'Total Tantangan', value: analytics.general.allBad },
+            { label: 'Total Pencapaian', value: analytics.general.allAchievements }
+          ].map((item) => (
+            <div key={item.label} className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+              <div className="text-xl sm:text-2xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                {item.value}
+              </div>
+              <div className="text-xs text-[#6E6E73] dark:text-zinc-400 mt-0.5">{item.label}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* C. Yearly Analytics Summary */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm">
+        <h2 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] mb-3.5">
+          Ringkasan Tahunan ({selectedYear})
+        </h2>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+          <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+            <div className="text-lg font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">{analytics.yearly.yearActivities}</div>
+            <div className="text-xs text-[#6E6E73] dark:text-zinc-400">Aktivitas</div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+            <div className="text-lg font-bold text-purple-600 dark:text-purple-400">{analytics.yearly.yearLessons}</div>
+            <div className="text-xs text-[#6E6E73] dark:text-zinc-400">Pembelajaran</div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+            <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400">{analytics.yearly.yearGood}</div>
+            <div className="text-xs text-[#6E6E73] dark:text-zinc-400">Hal Positif</div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+            <div className="text-lg font-bold text-amber-600 dark:text-amber-400">{analytics.yearly.yearBad}</div>
+            <div className="text-xs text-[#6E6E73] dark:text-zinc-400">Tantangan</div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+            <div className="text-lg font-bold text-indigo-600 dark:text-indigo-400">{analytics.yearly.yearAchievements}</div>
+            <div className="text-xs text-[#6E6E73] dark:text-zinc-400">Pencapaian</div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-500/10">
+            <div className="text-sm font-bold text-[#0071E3] dark:text-[#0A84FF] truncate">
+              {analytics.yearly.topEntryMonth ? analytics.yearly.topEntryMonth.monthFull : '—'}
+            </div>
+            <div className="text-xs text-[#6E6E73] dark:text-zinc-400 mt-0.5">Catatan Terbanyak</div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-500/10">
+            <div className="text-sm font-bold text-[#0071E3] dark:text-[#0A84FF] truncate">
+              {analytics.yearly.topActivityMonth ? analytics.yearly.topActivityMonth.monthFull : '—'}
+            </div>
+            <div className="text-xs text-[#6E6E73] dark:text-zinc-400 mt-0.5">Bulan Paling Aktif</div>
+          </div>
+        </div>
+      </div>
+
+      {/* D. Interactive Visualizations */}
+      {!hasYearData ? (
+        <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-10 text-center shadow-sm">
+          <BarChart3 className="w-9 h-9 text-slate-300 dark:text-zinc-600 mx-auto mb-2.5" />
+          <h3 className="text-base font-semibold text-[#1D1D1F] dark:text-zinc-200">
+            Belum ada data jurnal pada tahun {selectedYear}
+          </h3>
+          <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400 mt-1 max-w-md mx-auto">
+            Grafik aktivitas bulanan, distribusi kategori, dan perbandingan pengalaman akan otomatis muncul setelah Anda mulai mencatat jurnal di tahun {selectedYear}.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* 1. Bar Chart: Aktivitas Bulanan */}
+          <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 shadow-sm">
+            <h3 className="text-sm sm:text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] mb-1">
+              Aktivitas Bulanan ({selectedYear})
+            </h3>
+            <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mb-4">
+              Jumlah kegiatan tercatat per bulan.
+            </p>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={analytics.monthly}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" opacity={0.4} />
+                  <XAxis dataKey="monthShort" tick={{ fontSize: 11, fill: '#6E6E73' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6E6E73' }} />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: 'none',
+                      boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                      fontSize: '12px'
+                    }}
+                  />
+                  <Bar dataKey="activities" name="Aktivitas" fill="#0071E3" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* 2. Line Chart: Tren Aktivitas & Pembelajaran */}
+          <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 shadow-sm">
+            <h3 className="text-sm sm:text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] mb-1">
+              Tren Aktivitas & Pembelajaran ({selectedYear})
+            </h3>
+            <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mb-4">
+              Perkembangan ritme kegiatan dan pembelajaran dari bulan ke bulan.
+            </p>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={analytics.monthly}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" opacity={0.4} />
+                  <XAxis dataKey="monthShort" tick={{ fontSize: 11, fill: '#6E6E73' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6E6E73' }} />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: 'none',
+                      boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                      fontSize: '12px'
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <Line type="monotone" dataKey="activities" name="Aktivitas" stroke="#0071E3" strokeWidth={2.5} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="lessons" name="Pembelajaran" stroke="#8B5CF6" strokeWidth={2.5} dot={{ r: 3 }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* 3. Donut Chart: Distribusi Kategori */}
+          <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 shadow-sm">
+            <h3 className="text-sm sm:text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] mb-1">
+              Distribusi Kategori ({selectedYear})
+            </h3>
+            <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mb-4">
+              Proporsi catatan berdasarkan kategori dokumentasi.
+            </p>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={analytics.categoryDistribution}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={55}
+                    outerRadius={85}
+                    paddingAngle={3}
+                  >
+                    {analytics.categoryDistribution.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: 'none',
+                      boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                      fontSize: '12px'
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* 4. Comparison Chart: Pengalaman Positif vs Tantangan */}
+          <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 shadow-sm">
+            <h3 className="text-sm sm:text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] mb-1">
+              Pengalaman Positif vs Tantangan ({selectedYear})
+            </h3>
+            <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mb-4">
+              Perbandingan jumlah hal baik dan tantangan yang tercatat setiap bulan.
+            </p>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={analytics.monthly}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" opacity={0.4} />
+                  <XAxis dataKey="monthShort" tick={{ fontSize: 11, fill: '#6E6E73' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6E6E73' }} />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: 'none',
+                      boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                      fontSize: '12px'
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <Bar dataKey="goodThings" name="Hal Positif" fill="#10B981" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="badThings" name="Tantangan" fill="#F59E0B" radius={[5, 5, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* E. Data-Driven Reflection Insights */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm">
+        <div className="flex items-center gap-2 mb-3">
+          <Sparkles className="w-4 h-4 text-[#0071E3] dark:text-[#0A84FF]" />
+          <h2 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+            Reflection Insights ({selectedYear})
+          </h2>
+        </div>
+
+        {!hasYearData ? (
+          <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400">
+            Data belum mencukupi untuk menampilkan insight refleksi pada tahun {selectedYear}. Mulailah mendokumentasikan kegiatan dan pembelajaran Anda.
+          </p>
+        ) : (
+          <ul className="space-y-2.5 text-xs sm:text-sm text-[#1D1D1F] dark:text-zinc-200">
+            {analytics.yearly.topActivityMonth && (
+              <li className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+                <span className="w-2 h-2 rounded-full bg-[#0071E3] mt-1.5 shrink-0" />
+                <span>
+                  Bulan dengan aktivitas terbanyak pada {selectedYear} adalah{' '}
+                  <strong>{analytics.yearly.topActivityMonth.monthFull}</strong> dengan{' '}
+                  <strong>{analytics.yearly.topActivityMonth.activities}</strong> kegiatan tercatat.
+                </span>
+              </li>
+            )}
+
+            {analytics.yearly.topLessonCategory && (
+              <li className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+                <span className="w-2 h-2 rounded-full bg-purple-500 mt-1.5 shrink-0" />
+                <span>
+                  Kategori pembelajaran yang paling sering dicatat adalah{' '}
+                  <strong>{analytics.yearly.topLessonCategory[0]}</strong> ({analytics.yearly.topLessonCategory[1]} catatan).
+                </span>
+              </li>
+            )}
+
+            <li className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+              <span className="w-2 h-2 rounded-full bg-indigo-500 mt-1.5 shrink-0" />
+              <span>
+                Sepanjang tahun {selectedYear}, Anda telah mendokumentasikan{' '}
+                <strong>{analytics.yearly.yearAchievements} pencapaian</strong> pribadi dan{' '}
+                <strong>{analytics.yearly.yearLessons} pembelajaran</strong>.
+              </span>
+            </li>
+
+            <li className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
+              <span>
+                {analytics.yearly.prevYearTotalEntries > 0 ? (
+                  <>
+                    Dibandingkan tahun {selectedYear - 1} ({analytics.yearly.prevYearTotalEntries} total catatan), tahun {selectedYear} mencatat{' '}
+                    <strong>{analytics.yearly.yearTotalEntries} total catatan</strong>.
+                  </>
+                ) : (
+                  <>
+                    Belum ada data pembanding dari tahun {selectedYear - 1}; tahun {selectedYear} saat ini memiliki{' '}
+                    <strong>{analytics.yearly.yearTotalEntries} total catatan</strong>.
+                  </>
+                )}
+              </span>
+            </li>
+          </ul>
+        )}
+      </div>
+
+      {/* B. Monthly Analytics Breakdown Table */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm overflow-hidden">
+        <h2 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] mb-3.5">
+          Rincian Bulanan ({selectedYear})
+        </h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr className="border-b border-slate-200/80 dark:border-zinc-800 text-[#6E6E73] dark:text-zinc-400">
+                <th className="py-2.5 pr-3 font-medium">Bulan</th>
+                <th className="py-2.5 px-2 font-medium text-right">Hari Jurnal</th>
+                <th className="py-2.5 px-2 font-medium text-right">Kegiatan</th>
+                <th className="py-2.5 px-2 font-medium text-right">Pelajaran</th>
+                <th className="py-2.5 px-2 font-medium text-right">Positif</th>
+                <th className="py-2.5 px-2 font-medium text-right">Tantangan</th>
+                <th className="py-2.5 pl-2 font-medium text-right">Pencapaian</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/50 dark:divide-zinc-800/80">
+              {analytics.monthly.map((m) => (
+                <tr key={m.monthFull} className="text-[#1D1D1F] dark:text-zinc-200">
+                  <td className="py-2.5 pr-3 font-medium">{m.monthFull}</td>
+                  <td className="py-2.5 px-2 text-right">{m.journalDays}</td>
+                  <td className="py-2.5 px-2 text-right">{m.activities}</td>
+                  <td className="py-2.5 px-2 text-right">{m.lessons}</td>
+                  <td className="py-2.5 px-2 text-right text-emerald-600 dark:text-emerald-400">{m.goodThings}</td>
+                  <td className="py-2.5 px-2 text-right text-amber-600 dark:text-amber-400">{m.badThings}</td>
+                  <td className="py-2.5 pl-2 text-right text-indigo-600 dark:text-indigo-400">{m.achievements}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 10. MULTI-YEAR ARCHIVE & MONTHLY REFLECTION VIEW
+// ============================================================================
+
+function YearlyArchiveView({ data, activeYear, setActiveYear, availableYears, onSaveMonthlyReflection, onOpenDate, showToast }) {
+  const [selectedYear, setSelectedYear] = useState(activeYear);
+  const [editingMonthIdx, setEditingMonthIdx] = useState(null); // 0..11
+  const [summary, setSummary] = useState('');
+  const [highlights, setHighlights] = useState('');
+  const [improvements, setImprovements] = useState('');
+
+  useEffect(() => {
+    setSelectedYear(activeYear);
+  }, [activeYear]);
+
+  const monthsArchive = useMemo(() => {
+    return MONTHS_ID.map((monthName, idx) => {
+      const ymKey = `${selectedYear}-${String(idx + 1).padStart(2, '0')}`;
+      let activeDays = 0;
+      let activities = 0;
+      let lessons = 0;
+      let goodThings = 0;
+      let badThings = 0;
+      const datesWithEntries = [];
+
+      Object.entries(data.days || {}).forEach(([dateStr, d]) => {
+        if (dateStr.startsWith(ymKey)) {
+          const count =
+            (d.activities?.length || 0) +
+            (d.lessons?.length || 0) +
+            (d.goodThings?.length || 0) +
+            (d.badThings?.length || 0) +
+            (d.freeNote && d.freeNote.trim() ? 1 : 0);
+          if (count > 0) {
+            activeDays += 1;
+            activities += d.activities?.length || 0;
+            lessons += d.lessons?.length || 0;
+            goodThings += d.goodThings?.length || 0;
+            badThings += d.badThings?.length || 0;
+            datesWithEntries.push(dateStr);
+          }
+        }
+      });
+
+      const achievements = (data.achievements || []).filter((a) => a.date?.startsWith(ymKey)).length;
+      const reflection = data.monthlyReflections?.[ymKey] || null;
+
+      return {
+        monthIndex: idx,
+        monthName,
+        ymKey,
+        activeDays,
+        activities,
+        lessons,
+        goodThings,
+        badThings,
+        achievements,
+        datesWithEntries: datesWithEntries.sort(),
+        reflection
+      };
+    });
+  }, [data, selectedYear]);
+
+  function openReflectionEditor(mItem) {
+    setEditingMonthIdx(mItem.monthIndex);
+    setSummary(mItem.reflection?.summary || '');
+    setHighlights(mItem.reflection?.highlights || '');
+    setImprovements(mItem.reflection?.improvements || '');
+  }
+
+  function handleSaveReflection(e) {
+    e.preventDefault();
+    if (editingMonthIdx === null) return;
+    const ymKey = `${selectedYear}-${String(editingMonthIdx + 1).padStart(2, '0')}`;
+    onSaveMonthlyReflection(ymKey, {
+      summary: summary.trim(),
+      highlights: highlights.trim(),
+      improvements: improvements.trim(),
+      updatedAt: formatIndonesianDate(getJakartaNow().dateStr)
+    });
+    showToast(`Refleksi ${MONTHS_ID[editingMonthIdx]} ${selectedYear} tersimpan`);
+    setEditingMonthIdx(null);
+  }
+
+  return (
+    <div className="space-y-5 pb-10">
+      {/* Year Switcher Header */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+            Yearly Archive & Monthly Reflection
+          </h1>
+          <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400 mt-0.5">
+            Jelajahi arsip perjalanan lintas tahun dan tuliskan refleksi bulanan Anda.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {availableYears.map((y) => (
+            <button
+              key={y}
+              onClick={() => {
+                setSelectedYear(y);
+                setActiveYear(y);
+                setEditingMonthIdx(null);
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                selectedYear === y
+                  ? 'bg-[#0071E3] text-white dark:bg-[#0A84FF] shadow-sm'
+                  : 'bg-[#F5F5F7] dark:bg-zinc-900 text-[#6E6E73] dark:text-zinc-400 hover:text-[#1D1D1F] dark:hover:text-zinc-200'
+              }`}
+            >
+              {y}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Monthly Reflection Editor Modal/Card */}
+      {editingMonthIdx !== null && (
+        <form
+          onSubmit={handleSaveReflection}
+          className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-[#0071E3]/40 dark:border-[#0A84FF]/40 p-5 sm:p-6 shadow-md space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="text-xs font-semibold text-[#0071E3] dark:text-[#0A84FF]">
+                Refleksi Bulanan
+              </span>
+              <h2 className="text-base sm:text-lg font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                {MONTHS_ID[editingMonthIdx]} {selectedYear}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditingMonthIdx(null)}
+              className="p-1.5 rounded-lg text-[#6E6E73] hover:text-[#1D1D1F] dark:hover:text-zinc-200"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                Ringkasan Bulan Ini
+              </label>
+              <textarea
+                rows={3}
+                value={summary}
+                onChange={(e) => setSummary(e.target.value)}
+                placeholder="Bagaimana gambaran umum perjalanan Anda sepanjang bulan ini?"
+                className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                Sorotan Utama & Hal yang Patut Disyukuri
+              </label>
+              <textarea
+                rows={2}
+                value={highlights}
+                onChange={(e) => setHighlights(e.target.value)}
+                placeholder="Momen terbaik, pelajaran penting, atau pencapaian bulan ini..."
+                className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] dark:text-zinc-400 mb-1">
+                Fokus Perbaikan untuk Bulan Berikutnya
+              </label>
+              <textarea
+                rows={2}
+                value={improvements}
+                onChange={(e) => setImprovements(e.target.value)}
+                placeholder="Kebiasaan atau hal yang ingin Anda perbaiki ke depan..."
+                className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditingMonthIdx(null)}
+              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-[#6E6E73] hover:text-[#1D1D1F] dark:text-zinc-400"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-white bg-[#0071E3] hover:bg-[#0062C4] dark:bg-[#0A84FF] shadow-sm"
+            >
+              Simpan Refleksi Bulanan
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* 12-Month Archive Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {monthsArchive.map((m) => {
+          const hasReflection = Boolean(
+            m.reflection && (m.reflection.summary || m.reflection.highlights || m.reflection.improvements)
+          );
+
+          return (
+            <div
+              key={m.ymKey}
+              className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 shadow-sm flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                    {m.monthName} {selectedYear}
+                  </h3>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#F5F5F7] dark:bg-zinc-900 text-[#6E6E73] dark:text-zinc-300">
+                    {m.activeDays} hari aktif
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5 text-center mb-4">
+                  <div className="p-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+                    <div className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">{m.activities}</div>
+                    <div className="text-[10px] text-[#6E6E73] dark:text-zinc-400">Aktivitas</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+                    <div className="text-sm font-bold text-purple-600 dark:text-purple-400">{m.lessons}</div>
+                    <div className="text-[10px] text-[#6E6E73] dark:text-zinc-400">Pelajaran</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+                    <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400">{m.goodThings}</div>
+                    <div className="text-[10px] text-[#6E6E73] dark:text-zinc-400">Positif</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900">
+                    <div className="text-sm font-bold text-indigo-600 dark:text-indigo-400">{m.achievements}</div>
+                    <div className="text-[10px] text-[#6E6E73] dark:text-zinc-400">Capaian</div>
+                  </div>
+                </div>
+
+                {hasReflection ? (
+                  <div className="p-3 rounded-xl bg-blue-50/60 dark:bg-blue-500/10 border border-blue-200/50 dark:border-blue-500/20 text-xs space-y-1 mb-3">
+                    <div className="font-semibold text-[#0071E3] dark:text-[#0A84FF]">Refleksi Bulanan:</div>
+                    <p className="text-[#1D1D1F] dark:text-zinc-300 line-clamp-3">
+                      {m.reflection.summary || m.reflection.highlights || m.reflection.improvements}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#6E6E73] dark:text-zinc-500 italic mb-3">
+                    Belum ada refleksi bulanan tertulis untuk {m.monthName}.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60 dark:border-zinc-800">
+                <button
+                  onClick={() => openReflectionEditor(m)}
+                  className="flex-1 py-2 px-3 rounded-xl text-xs font-medium bg-[#F5F5F7] dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-[#1D1D1F] dark:text-zinc-200 transition-colors"
+                >
+                  {hasReflection ? 'Edit Refleksi' : '+ Tulis Refleksi'}
+                </button>
+                <button
+                  onClick={() => onOpenDate(`${m.ymKey}-01`)}
+                  className="py-2 px-3 rounded-xl text-xs font-medium text-[#0071E3] dark:text-[#0A84FF] hover:bg-blue-50 dark:hover:bg-blue-500/15 transition-colors"
+                >
+                  Buka Jurnal
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 11. SETTINGS, BACKUP & RESTORE VIEW
+// ============================================================================
+
+function SettingsView({ data, availableYears, onToggleDarkMode, onImportData, onResetAllData, showToast }) {
+  const [exportYear, setExportYear] = useState(getJakartaNow().year);
+  const [importError, setImportError] = useState('');
+  const [pendingImportData, setPendingImportData] = useState(null);
+  const [resetStep, setResetStep] = useState(0); // 0 = idle, 1 = first confirm, 2 = final confirm
+  const fileInputRef = useRef(null);
+
+  function downloadJson(obj, filename) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(`File ${filename} berhasil diunduh`);
+  }
+
+  function handleExportAll() {
+    const today = getJakartaNow().dateStr;
+    downloadJson(data, `my-life-journal-all-${today}.json`);
+  }
+
+  function handleExportByYear() {
+    const yearPrefix = String(exportYear);
+    const filteredDays = {};
+    Object.entries(data.days || {}).forEach(([dateStr, val]) => {
+      if (dateStr.startsWith(yearPrefix)) {
+        filteredDays[dateStr] = val;
+      }
+    });
+
+    const filteredAchievements = (data.achievements || []).filter((a) =>
+      a.date?.startsWith(yearPrefix)
+    );
+
+    const filteredReflections = {};
+    Object.entries(data.monthlyReflections || {}).forEach(([ymKey, val]) => {
+      if (ymKey.startsWith(yearPrefix)) {
+        filteredReflections[ymKey] = val;
+      }
+    });
+
+    const yearPayload = {
+      version: SCHEMA_VERSION,
+      darkMode: data.darkMode,
+      exportedYear: exportYear,
+      days: filteredDays,
+      achievements: filteredAchievements,
+      monthlyReflections: filteredReflections
+    };
+
+    downloadJson(yearPayload, `my-life-journal-${exportYear}.json`);
+  }
+
+  function handleFileSelect(e) {
+    setImportError('');
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.target?.result);
+        const validation = validateJournalData(parsed);
+        if (!validation.valid) {
+          setImportError(validation.error);
+          return;
+        }
+        setPendingImportData(validation.data);
+      } catch (err) {
+        setImportError('File yang dipilih bukan format JSON yang valid.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  }
+
+  return (
+    <div className="space-y-6 pb-10 max-w-3xl">
+      <div>
+        <h1 className="text-xl sm:text-2xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+          Pengaturan & Backup Data
+        </h1>
+        <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-zinc-400 mt-0.5">
+          Kelola tampilan aplikasi, cadangkan seluruh riwayat jurnal, atau pulihkan data dari file JSON.
+        </p>
+      </div>
+
+      {/* Local Storage Info Notice */}
+      <div className="rounded-2xl bg-blue-50/80 dark:bg-blue-500/10 border border-blue-200/70 dark:border-blue-500/25 p-4 sm:p-5 flex items-start gap-3">
+        <Info className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF] shrink-0 mt-0.5" />
+        <div className="text-xs sm:text-sm text-[#1D1D1F] dark:text-zinc-200 leading-relaxed">
+          <strong>Penyimpanan Lokal (Offline-First):</strong> Seluruh catatan jurnal Anda disimpan secara otomatis di <strong>Local Storage</strong> pada browser dan perangkat ini. Data tidak dikirim ke server mana pun. Untuk memindahkan jurnal ke perangkat lain atau mencegah kehilangan data saat membersihkan cache browser, lakukan <strong>Export Backup JSON</strong> secara berkala.
+        </div>
+      </div>
+
+      {/* Appearance */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm flex items-center justify-between gap-4">
+        <div>
+          <h2 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+            Tampilan Mode Gelap (Dark Mode)
+          </h2>
+          <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mt-0.5">
+            Nyaman digunakan untuk menulis refleksi pada malam hari.
+          </p>
+        </div>
+        <button
+          onClick={onToggleDarkMode}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium border transition-all ${
+            data.darkMode
+              ? 'bg-zinc-800 text-white border-zinc-700'
+              : 'bg-[#F5F5F7] text-[#1D1D1F] border-slate-200/80'
+          }`}
+        >
+          {data.darkMode ? <Moon className="w-4 h-4 text-[#0A84FF]" /> : <Sun className="w-4 h-4 text-amber-500" />}
+          <span>{data.darkMode ? 'Dark Mode Aktif' : 'Light Mode Aktif'}</span>
+        </button>
+      </div>
+
+      {/* Export Backup */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+            Export Data (Backup JSON)
+          </h2>
+          <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mt-0.5">
+            Unduh salinan lengkap seluruh perjalanan hidup atau arsip tahun tertentu ke perangkat Anda.
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3">
+          <button
+            onClick={handleExportAll}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-white bg-[#0071E3] hover:bg-[#0062C4] dark:bg-[#0A84FF] shadow-sm"
+          >
+            <Download className="w-4 h-4" />
+            <span>Export Seluruh Jurnal (JSON)</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={exportYear}
+              onChange={(e) => setExportYear(Number(e.target.value))}
+              className="px-3 py-2.5 rounded-xl text-xs sm:text-sm font-medium bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+            >
+              {availableYears.map((y) => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+            <button
+              onClick={handleExportByYear}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium bg-[#F5F5F7] dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-[#1D1D1F] dark:text-zinc-200 border border-slate-200/80 dark:border-zinc-800"
+            >
+              <Download className="w-4 h-4" />
+              <span>Export Tahun {exportYear}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Import Restore */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200/70 dark:border-zinc-800 p-5 sm:p-6 shadow-sm space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+            Import Data (Restore Backup)
+          </h2>
+          <p className="text-xs text-[#6E6E73] dark:text-zinc-400 mt-0.5">
+            Pulihkan catatan dari file backup JSON. Sistem akan memvalidasi struktur file terlebih dahulu sebelum menyimpan.
+          </p>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleFileSelect}
+          className="hidden"
+        />
+
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium bg-[#F5F5F7] dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-[#1D1D1F] dark:text-zinc-200 border border-slate-200/80 dark:border-zinc-800"
+        >
+          <Upload className="w-4 h-4" />
+          <span>Pilih File Backup (.json)</span>
+        </button>
+
+        {importError && (
+          <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 text-xs sm:text-sm text-red-700 dark:text-red-300">
+            <strong>Gagal Memuat File:</strong> {importError}
+          </div>
+        )}
+
+        {pendingImportData && (
+          <div className="p-4 rounded-2xl bg-[#F5F5F7] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 space-y-3">
+            <div className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+              File Backup Valid Ditemukan
+            </div>
+            <p className="text-xs text-[#6E6E73] dark:text-zinc-400">
+              Berisi <strong>{Object.keys(pendingImportData.days).length} tanggal jurnal</strong> dan{' '}
+              <strong>{pendingImportData.achievements.length} pencapaian</strong>. Pilih metode pemulihan:
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                onClick={() => {
+                  onImportData(pendingImportData, 'merge');
+                  setPendingImportData(null);
+                  showToast('Data backup berhasil digabungkan');
+                }}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-white bg-[#0071E3] hover:bg-[#0062C4] dark:bg-[#0A84FF]"
+              >
+                Gabungkan dengan Data Saat Ini (Merge)
+              </button>
+              <button
+                onClick={() => {
+                  onImportData(pendingImportData, 'replace');
+                  setPendingImportData(null);
+                  showToast('Seluruh data berhasil diganti dengan file backup');
+                }}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-amber-600 hover:bg-amber-700 text-white"
+              >
+                Gantikan Semua Data (Replace)
+              </button>
+              <button
+                onClick={() => setPendingImportData(null)}
+                className="px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-[#6E6E73] hover:text-[#1D1D1F] dark:text-zinc-400"
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Danger Zone */}
+      <div className="rounded-2xl bg-white dark:bg-[#1C1C1E] border border-red-200/80 dark:border-red-900/50 p-5 sm:p-6 shadow-sm space-y-3">
+        <h2 className="text-base font-semibold text-red-600 dark:text-red-400">
+          Danger Zone — Reset Seluruh Data
+        </h2>
+        <p className="text-xs text-[#6E6E73] dark:text-zinc-400 leading-relaxed">
+          Tindakan ini akan menghapus seluruh catatan harian, pencapaian, dan refleksi bulanan secara permanen dari browser ini. Pastikan Anda sudah mengunduh backup JSON terlebih dahulu.
+        </p>
+        <button
+          onClick={() => setResetStep(1)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-white bg-red-600 hover:bg-red-700"
+        >
+          <Trash2 className="w-4 h-4" />
+          <span>Hapus Seluruh Data Jurnal</span>
+        </button>
+      </div>
+
+      {/* Double Confirmation for Reset */}
+      <ConfirmModal
+        isOpen={resetStep === 1}
+        title="Konfirmasi Reset Data (Langkah 1 dari 2)"
+        message="Apakah Anda yakin ingin menghapus seluruh data jurnal di browser ini? Semua catatan harian dan pencapaian akan hilang permanen."
+        confirmLabel="Lanjutkan"
+        onConfirm={() => setResetStep(2)}
+        onCancel={() => setResetStep(0)}
+      />
+
+      <ConfirmModal
+        isOpen={resetStep === 2}
+        title="Peringatan Terakhir — Hapus Permanen?"
+        message="Tindakan ini tidak dapat dibatalkan. Klik tombol di bawah hanya jika Anda benar-benar ingin mengosongkan seluruh aplikasi."
+        confirmLabel="Ya, Hapus Semuanya Sekarang"
+        onConfirm={() => {
+          onResetAllData();
+          setResetStep(0);
+          showToast('Seluruh data jurnal telah direset');
+        }}
+        onCancel={() => setResetStep(0)}
+      />
+    </div>
+  );
+}
+
+// ============================================================================
+// 12. MAIN APPLICATION SHELL (RESPONSIVE SIDEBAR + MOBILE BOTTOM NAV)
+// ============================================================================
+
+export default function App() {
+  const jakartaNow = getJakartaNow();
+
+  // Persistent state initialization
+  const [data, setData] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        const validation = validateJournalData(parsed);
+        if (validation.valid) return validation.data;
+      }
+    } catch (e) {
+      console.error('Failed to load journal from localStorage:', e);
+    }
+    return createInitialData();
+  });
+
+  const [activePage, setActivePage] = useState('dashboard'); // dashboard | calendar | daily | timeline | achievements | analytics | archive | settings
+  const [selectedDate, setSelectedDate] = useState(jakartaNow.dateStr);
+  const [selectedDailyTab, setSelectedDailyTab] = useState('activities');
+  const [activeYear, setActiveYear] = useState(jakartaNow.year);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  // Sync data to localStorage automatically
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch (e) {
+      console.error('Failed to persist journal to localStorage:', e);
+    }
+  }, [data]);
+
+  // Apply Dark Mode class to document root
+  useEffect(() => {
+    const root = document.documentElement;
+    if (data.darkMode) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [data.darkMode]);
+
+  function showToast(message) {
+    setToast({ message, id: Date.now() });
+    setTimeout(() => {
+      setToast((prev) => (prev && prev.message === message ? null : prev));
+    }, 3000);
+  }
+
+  // Compute multi-year list dynamically (always includes current year, past recorded years, and +1 year)
+  const availableYears = useMemo(() => {
+    const years = new Set([jakartaNow.year - 1, jakartaNow.year, jakartaNow.year + 1, activeYear]);
+    Object.keys(data.days || {}).forEach((d) => {
+      const y = parseInt(d.slice(0, 4), 10);
+      if (!isNaN(y)) years.add(y);
+    });
+    (data.achievements || []).forEach((a) => {
+      const y = parseInt(a.date?.slice(0, 4), 10);
+      if (!isNaN(y)) years.add(y);
+    });
+    Object.keys(data.monthlyReflections || {}).forEach((ym) => {
+      const y = parseInt(ym.slice(0, 4), 10);
+      if (!isNaN(y)) years.add(y);
+    });
+    return Array.from(years).sort((a, b) => b - a);
+  }, [data, jakartaNow.year, activeYear]);
+
+  // CRUD handlers
+  function handleUpdateDay(dateStr, updaterFn) {
+    setData((prev) => {
+      const existing = prev.days[dateStr] || createEmptyDay();
+      const updated = updaterFn(existing);
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [dateStr]: updated
+        }
+      };
+    });
+  }
+
+  function handleSaveAchievement(achievementObj, isEdit) {
+    setData((prev) => {
+      const list = [...(prev.achievements || [])];
+      if (isEdit) {
+        const idx = list.findIndex((a) => a.id === achievementObj.id);
+        if (idx !== -1) list[idx] = achievementObj;
+      } else {
+        list.unshift(achievementObj);
+      }
+      return {
+        ...prev,
+        achievements: list
+      };
+    });
+  }
+
+  function handleDeleteAchievement(id) {
+    setData((prev) => ({
+      ...prev,
+      achievements: (prev.achievements || []).filter((a) => a.id !== id)
+    }));
+  }
+
+  function handleSaveMonthlyReflection(ymKey, reflectionObj) {
+    setData((prev) => ({
+      ...prev,
+      monthlyReflections: {
+        ...(prev.monthlyReflections || {}),
+        [ymKey]: reflectionObj
+      }
+    }));
+  }
+
+  function handleImportData(imported, mode) {
+    if (mode === 'replace') {
+      setData(imported);
+      return;
+    }
+    // Merge mode without losing existing records
+    setData((prev) => {
+      const mergedDays = { ...prev.days };
+      Object.entries(imported.days || {}).forEach(([dateStr, impDay]) => {
+        if (!mergedDays[dateStr]) {
+          mergedDays[dateStr] = impDay;
+        } else {
+          const cur = mergedDays[dateStr];
+          const mergeArr = (a = [], b = []) => {
+            const ids = new Set(a.map((x) => x.id));
+            return [...a, ...b.filter((x) => !ids.has(x.id))];
+          };
+          mergedDays[dateStr] = {
+            activities: mergeArr(cur.activities, impDay.activities),
+            lessons: mergeArr(cur.lessons, impDay.lessons),
+            goodThings: mergeArr(cur.goodThings, impDay.goodThings),
+            badThings: mergeArr(cur.badThings, impDay.badThings),
+            freeNote: cur.freeNote
+              ? impDay.freeNote && impDay.freeNote !== cur.freeNote
+                ? `${cur.freeNote}\n\n---\n\n${impDay.freeNote}`
+                : cur.freeNote
+              : impDay.freeNote || ''
+          };
+        }
+      });
+
+      const existingAchIds = new Set((prev.achievements || []).map((a) => a.id));
+      const mergedAchievements = [
+        ...(prev.achievements || []),
+        ...(imported.achievements || []).filter((a) => !existingAchIds.has(a.id))
+      ];
+
+      const mergedReflections = {
+        ...(prev.monthlyReflections || {}),
+        ...(imported.monthlyReflections || {})
+      };
+
+      return {
+        ...prev,
+        days: mergedDays,
+        achievements: mergedAchievements,
+        monthlyReflections: mergedReflections
+      };
+    });
+  }
+
+  function handleOpenDate(dateStr, tab = 'activities') {
+    setSelectedDate(dateStr);
+    setSelectedDailyTab(tab);
+    setActivePage('daily');
+    setIsMobileMoreOpen(false);
+  }
+
+  function navigateTo(pageKey) {
+    setActivePage(pageKey);
+    setIsMobileMoreOpen(false);
+  }
+
+  const navItems = [
+    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { key: 'calendar', label: 'Calendar', icon: CalendarIcon },
+    { key: 'timeline', label: 'Timeline', icon: Clock },
+    { key: 'achievements', label: 'Achievements', icon: Award },
+    { key: 'analytics', label: 'Analytics', icon: BarChart3 },
+    { key: 'archive', label: 'Yearly Archive', icon: Archive },
+    { key: 'settings', label: 'Settings', icon: Settings }
+  ];
+
+  return (
+    <div className={data.darkMode ? 'dark' : ''}>
+      <div className="min-h-screen bg-[#F5F5F7] dark:bg-black text-[#1D1D1F] dark:text-[#F5F5F7] flex flex-col md:flex-row transition-colors duration-200">
+        {/* ================================================================
+            DESKTOP FIXED LEFT SIDEBAR
+           ================================================================ */}
+        <aside className="hidden md:flex md:w-64 lg:w-72 md:flex-col md:fixed md:inset-y-0 bg-white/90 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border-r border-slate-200/70 dark:border-zinc-800 z-30">
+          {/* Brand Header */}
+          <div className="p-5 pb-4 flex items-center justify-between">
+            <button
+              onClick={() => navigateTo('dashboard')}
+              className="flex items-center gap-2.5 text-left"
+            >
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0071E3] to-indigo-600 flex items-center justify-center text-white shadow-sm">
+                <BookOpen className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-base font-bold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  My Life Journal
+                </div>
+                <div className="text-[11px] text-[#6E6E73] dark:text-zinc-400">
+                  Personal Reflection
+                </div>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setData((p) => ({ ...p, darkMode: !p.darkMode }))}
+              className="p-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 text-[#6E6E73] dark:text-zinc-300 hover:text-[#1D1D1F] dark:hover:text-white transition-colors"
+              title="Ganti Tema"
+            >
+              {data.darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
+
+          {/* Global Search Trigger */}
+          <div className="px-4 mb-3">
+            <button
+              onClick={() => setIsSearchOpen(true)}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-xs font-medium text-[#6E6E73] dark:text-zinc-400 border border-slate-200/60 dark:border-zinc-800 transition-colors"
+            >
+              <Search className="w-4 h-4 text-[#0071E3] dark:text-[#0A84FF]" />
+              <span>Cari catatan & kenangan...</span>
+            </button>
+          </div>
+
+          {/* 7 Main Menu Items */}
+          <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
+            {navItems.map((item) => {
+              const IconComp = item.icon;
+              const isActive =
+                activePage === item.key || (item.key === 'calendar' && activePage === 'daily');
+
+              return (
+                <button
+                  key={item.key}
+                  onClick={() => navigateTo(item.key)}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                    isActive
+                      ? 'bg-[#0071E3] text-white dark:bg-[#0A84FF] shadow-sm'
+                      : 'text-[#6E6E73] dark:text-zinc-400 hover:bg-[#F5F5F7] dark:hover:bg-zinc-900 hover:text-[#1D1D1F] dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <IconComp className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Sidebar Footer: Quick Today + Active Year */}
+          <div className="p-4 border-t border-slate-200/70 dark:border-zinc-800 space-y-2.5">
+            <button
+              onClick={() => handleOpenDate(jakartaNow.dateStr)}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-semibold bg-blue-50 dark:bg-blue-500/15 text-[#0071E3] dark:text-[#0A84FF] hover:bg-blue-100/80 dark:hover:bg-blue-500/25 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tulis Jurnal Hari Ini</span>
+            </button>
+            <div className="flex items-center justify-between text-[11px] text-[#6E6E73] dark:text-zinc-500 px-1">
+              <span>Offline Local Storage</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-medium">● Tersimpan</span>
+            </div>
+          </div>
+        </aside>
+
+        {/* ================================================================
+            MOBILE FROSTED GLASS TOP BAR
+           ================================================================ */}
+        <header className="md:hidden sticky top-0 z-30 bg-white/85 dark:bg-[#1C1C1E]/85 backdrop-blur-xl border-b border-slate-200/70 dark:border-zinc-800 px-4 py-3 flex items-center justify-between">
+          <button
+            onClick={() => navigateTo('dashboard')}
+            className="flex items-center gap-2"
+          >
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#0071E3] to-indigo-600 flex items-center justify-center text-white">
+              <BookOpen className="w-4 h-4" />
+            </div>
+            <span className="text-base font-bold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
+              My Life Journal
+            </span>
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setIsSearchOpen(true)}
+              className="p-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 text-[#1D1D1F] dark:text-zinc-200"
+              aria-label="Pencarian Global"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => setData((p) => ({ ...p, darkMode: !p.darkMode }))}
+              className="p-2 rounded-xl bg-[#F5F5F7] dark:bg-zinc-900 text-[#1D1D1F] dark:text-zinc-200"
+              aria-label="Ganti Mode Gelap"
+            >
+              {data.darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
+        </header>
+
+        {/* ================================================================
+            MAIN CONTENT AREA
+           ================================================================ */}
+        <main className="flex-1 md:pl-64 lg:pl-72">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-24 md:pb-10">
+            {activePage === 'dashboard' && (
+              <DashboardView
+                data={data}
+                activeYear={activeYear}
+                setActiveYear={setActiveYear}
+                availableYears={availableYears}
+                onOpenDate={handleOpenDate}
+                onNavigate={navigateTo}
+              />
+            )}
+
+            {activePage === 'calendar' && (
+              <CalendarView
+                data={data}
+                activeYear={activeYear}
+                setActiveYear={setActiveYear}
+                availableYears={availableYears}
+                onOpenDate={handleOpenDate}
+              />
+            )}
+
+            {activePage === 'daily' && (
+              <DailyJournalView
+                dateStr={selectedDate}
+                initialTab={selectedDailyTab}
+                data={data}
+                onUpdateDay={handleUpdateDay}
+                onBack={() => navigateTo('calendar')}
+                onChangeDate={(newDate) => setSelectedDate(newDate)}
+                showToast={showToast}
+              />
+            )}
+
+            {activePage === 'timeline' && (
+              <TimelineView
+                data={data}
+                activeYear={activeYear}
+                availableYears={availableYears}
+                onOpenDate={handleOpenDate}
+                onNavigate={navigateTo}
+              />
+            )}
+
+            {activePage === 'achievements' && (
+              <AchievementsView
+                data={data}
+                activeYear={activeYear}
+                availableYears={availableYears}
+                onSaveAchievement={handleSaveAchievement}
+                onDeleteAchievement={handleDeleteAchievement}
+                showToast={showToast}
+              />
+            )}
+
+            {activePage === 'analytics' && (
+              <AnalyticsView
+                data={data}
+                activeYear={activeYear}
+                setActiveYear={setActiveYear}
+                availableYears={availableYears}
+              />
+            )}
+
+            {activePage === 'archive' && (
+              <YearlyArchiveView
+                data={data}
+                activeYear={activeYear}
+                setActiveYear={setActiveYear}
+                availableYears={availableYears}
+                onSaveMonthlyReflection={handleSaveMonthlyReflection}
+                onOpenDate={handleOpenDate}
+                showToast={showToast}
+              />
+            )}
+
+            {activePage === 'settings' && (
+              <SettingsView
+                data={data}
+                availableYears={availableYears}
+                onToggleDarkMode={() => setData((p) => ({ ...p, darkMode: !p.darkMode }))}
+                onImportData={handleImportData}
+                onResetAllData={() => setData(createInitialData())}
+                showToast={showToast}
+              />
+            )}
+          </div>
+        </main>
+
+        {/* ================================================================
+            MOBILE BOTTOM NAVIGATION BAR + MORE DRAWER
+           ================================================================ */}
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/90 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border-t border-slate-200/70 dark:border-zinc-800 px-2 py-1.5 flex items-center justify-around">
+          <button
+            onClick={() => navigateTo('dashboard')}
+            className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl text-[10px] font-medium ${
+              activePage === 'dashboard'
+                ? 'text-[#0071E3] dark:text-[#0A84FF]'
+                : 'text-[#6E6E73] dark:text-zinc-400'
+            }`}
+          >
+            <LayoutDashboard className="w-5 h-5" />
+            <span>Dashboard</span>
+          </button>
+
+          <button
+            onClick={() => navigateTo('calendar')}
+            className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl text-[10px] font-medium ${
+              activePage === 'calendar'
+                ? 'text-[#0071E3] dark:text-[#0A84FF]'
+                : 'text-[#6E6E73] dark:text-zinc-400'
+            }`}
+          >
+            <CalendarIcon className="w-5 h-5" />
+            <span>Calendar</span>
+          </button>
+
+          {/* Center Quick Today Journal Button */}
+          <button
+            onClick={() => handleOpenDate(jakartaNow.dateStr)}
+            className="flex flex-col items-center justify-center -mt-4 w-12 h-12 rounded-2xl bg-[#0071E3] dark:bg-[#0A84FF] text-white shadow-lg"
+            title="Jurnal Hari Ini"
+          >
+            <Plus className="w-6 h-6" />
+          </button>
+
+          <button
+            onClick={() => navigateTo('timeline')}
+            className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl text-[10px] font-medium ${
+              activePage === 'timeline'
+                ? 'text-[#0071E3] dark:text-[#0A84FF]'
+                : 'text-[#6E6E73] dark:text-zinc-400'
+            }`}
+          >
+            <Clock className="w-5 h-5" />
+            <span>Timeline</span>
+          </button>
+
+          <button
+            onClick={() => setIsMobileMoreOpen((v) => !v)}
+            className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl text-[10px] font-medium ${
+              ['achievements', 'analytics', 'archive', 'settings'].includes(activePage) || isMobileMoreOpen
+                ? 'text-[#0071E3] dark:text-[#0A84FF]'
+                : 'text-[#6E6E73] dark:text-zinc-400'
+            }`}
+          >
+            <MoreHorizontal className="w-5 h-5" />
+            <span>Lainnya</span>
+          </button>
+        </nav>
+
+        {/* Mobile More Drawer */}
+        {isMobileMoreOpen && (
+          <div
+            className="md:hidden fixed inset-0 z-40 bg-black/40 backdrop-blur-xs flex items-end"
+            onClick={() => setIsMobileMoreOpen(false)}
+          >
+            <div
+              className="w-full rounded-t-3xl bg-white dark:bg-[#1C1C1E] border-t border-slate-200/80 dark:border-zinc-800 p-5 pb-24 space-y-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-zinc-700 mx-auto mb-3" />
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#6E6E73] dark:text-zinc-400 px-2 pb-1">
+                Menu Lainnya
+              </div>
+              {[
+                { key: 'achievements', label: 'Achievements', icon: Award },
+                { key: 'analytics', label: 'Analytics', icon: BarChart3 },
+                { key: 'archive', label: 'Yearly Archive', icon: Archive },
+                { key: 'settings', label: 'Settings & Backup', icon: Settings }
+              ].map((m) => {
+                const IconComp = m.icon;
+                const active = activePage === m.key;
+                return (
+                  <button
+                    key={m.key}
+                    onClick={() => navigateTo(m.key)}
+                    className={`w-full flex items-center gap-3 p-3.5 rounded-2xl text-sm font-medium ${
+                      active
+                        ? 'bg-[#0071E3] text-white dark:bg-[#0A84FF]'
+                        : 'bg-[#F5F5F7] dark:bg-zinc-900 text-[#1D1D1F] dark:text-zinc-200'
+                    }`}
+                  >
+                    <IconComp className="w-5 h-5" />
+                    <span>{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Global Search Modal */}
+        <GlobalSearchModal
+          isOpen={isSearchOpen}
+          onClose={() => setIsSearchOpen(false)}
+          data={data}
+          onNavigateToDate={handleOpenDate}
+          onNavigateToAchievement={() => navigateTo('achievements')}
+        />
+
+        {/* Toast Notification */}
+        <ToastNotification toast={toast} onClose={() => setToast(null)} />
+      </div>
+    </div>
+  );
+}
